@@ -31,6 +31,7 @@ final class NaMediaButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = NaTheme.of(context).colors;
+    final color = colors.primary;
     return Semantics(
       button: true,
       enabled: availability == NaAvailability.enabled,
@@ -49,8 +50,8 @@ final class NaMediaButton extends StatelessWidget {
               icon,
               size: size.icon,
               color: switch (availability) {
-                NaAvailability.enabled => colors.primary,
-                NaAvailability.disabled => colors.primary.withValues(
+                NaAvailability.enabled => color,
+                NaAvailability.disabled => color.withValues(
                   alpha: 0.35,
                 ),
               },

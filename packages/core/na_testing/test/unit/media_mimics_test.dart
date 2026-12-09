@@ -10,6 +10,8 @@ import 'package:test/test.dart';
 final EngineItem item = EngineItem(
   url: AudioUrl(Uri.parse('https://audio.test/a.mp3')),
   title: const TrackTitle('A'),
+  album: const PlaylistTitle('Book'),
+  length: const UnknownLength(),
 );
 
 ({AudioEngineMimic engine, TestTime time, List<EngineEvent> events})

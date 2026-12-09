@@ -5,8 +5,9 @@ import 'package:na_cli/src/cli_failure.dart';
 import 'package:na_cli/src/gen/assets_generator.dart';
 import 'package:na_cli/src/gen/json_generator.dart';
 import 'package:na_cli/src/gen/l10n_generator.dart';
+import 'package:na_cli/src/gen/pigeon_generator.dart';
 
-enum GenTarget { l10n, json, assets, all }
+enum GenTarget { l10n, json, pigeon, assets, all }
 
 final class GenCommand extends Command<int> {
   GenCommand({required this.context});
@@ -19,10 +20,11 @@ final class GenCommand extends Command<int> {
   @override
   String get description =>
       'Run code generation (l10n from ARB, JSON part files from DTOs, '
+      'Pigeon platform channels from pigeons/*.dart, '
       'launcher icons and splash screens from app/assets/branding).';
 
   @override
-  String get invocation => 'na gen [l10n|json|assets|all]';
+  String get invocation => 'na gen [l10n|json|pigeon|assets|all]';
 
   @override
   Future<int> run() async {
@@ -34,16 +36,20 @@ final class GenCommand extends Command<int> {
     }
     final generator = L10nGenerator(context: context);
     final json = JsonGenerator(context: context);
+    final pigeon = PigeonGenerator(context: context);
     switch (matches.first) {
       case GenTarget.l10n:
         await generator.generate();
       case GenTarget.json:
         await json.generate();
+      case GenTarget.pigeon:
+        await pigeon.generate();
       case GenTarget.assets:
         await AssetsGenerator(context: context).generate();
       case GenTarget.all:
         await generator.pubGet();
         await json.generate();
+        await pigeon.generate();
         await generator.generate();
     }
     return 0;

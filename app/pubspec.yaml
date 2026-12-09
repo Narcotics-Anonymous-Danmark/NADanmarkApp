@@ -8,6 +8,8 @@ environment:
 resolution: workspace
 
 dependencies:
+  adapter_airplay:
+    path: ../packages/adapters/adapter_airplay
   adapter_assets:
     path: ../packages/adapters/adapter_assets
   adapter_audio:
@@ -18,6 +20,8 @@ dependencies:
     path: ../packages/adapters/adapter_clock
   adapter_geolocation:
     path: ../packages/adapters/adapter_geolocation
+  adapter_google_cast:
+    path: ../packages/adapters/adapter_google_cast
   adapter_google_maps:
     path: ../packages/adapters/adapter_google_maps
   adapter_jft:

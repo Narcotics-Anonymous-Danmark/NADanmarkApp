@@ -37,6 +37,10 @@ final class AppHarness {
 
   MediaSessionMimic get session => container.session;
 
+  GoogleCastMimic get googleCast => container.googleCast;
+
+  AirPlayMimic get airPlay => container.airPlay;
+
   TestTime get time => container.time;
 
   Future<void> dispose() => container.dispose();
@@ -75,8 +79,10 @@ TestContainer realJftContainer({
   MapSurfaceMimic? map,
   PlacesServerMimic? places,
   MapAvailabilityChoice maps = MapAvailabilityChoice.available,
+  AirPlayRoute airPlay = const AirPlayUnsupported(),
 }) => TestContainer.buildAt(
   time: time ?? TestTime.copenhagen(startAt: anInstant()),
+  airPlay: airPlay,
   storedValues: storedValues,
   legacyStore: legacyStore,
   appInfo: appInfo,

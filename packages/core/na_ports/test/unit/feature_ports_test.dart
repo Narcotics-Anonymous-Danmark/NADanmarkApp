@@ -29,6 +29,8 @@ void main() {
       speaksFeedPortProvider: 'SpeaksFeedPort',
       eventsFeedPortProvider: 'EventsFeedPort',
       placesPortProvider: 'PlacesPort',
+      googleCastPortProvider: 'GoogleCastPort',
+      airPlayPortProvider: 'AirPlayPort',
     };
     for (final entry in expectations.entries) {
       expect(
@@ -84,14 +86,30 @@ void main() {
     final item = EngineItem(
       url: AudioUrl(Uri.parse('https://x.dk/a.mp3')),
       title: const TrackTitle('A'),
+      album: const PlaylistTitle('B'),
+      length: const UnknownLength(),
     );
     expect(
       item,
       EngineItem(
         url: AudioUrl(Uri.parse('https://x.dk/a.mp3')),
         title: const TrackTitle('A'),
+        album: const PlaylistTitle('B'),
+        length: const UnknownLength(),
       ),
     );
+    expect(const GoogleCastLoaded(), const GoogleCastLoaded());
+    expect(
+      const GoogleCastLoaded().hashCode,
+      const GoogleCastLoaded().hashCode,
+    );
+    const failed = GoogleCastLoadFailed(detail: GoogleCastFailureDetail('x'));
+    expect(
+      failed,
+      const GoogleCastLoadFailed(detail: GoogleCastFailureDetail('x')),
+    );
+    expect(failed.hashCode, isNot(0));
+    expect(failed.toString(), contains('x'));
     expect(item.hashCode, isNot(0));
     expect(item.toString(), contains('a.mp3'));
     final token = LoadToken();

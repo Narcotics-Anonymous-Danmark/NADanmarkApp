@@ -9,7 +9,9 @@ import 'package:na_testing/src/legacy/legacy_store_mimic.dart';
 import 'package:na_testing/src/library/library_mimics.dart';
 import 'package:na_testing/src/links/external_links_mimic.dart';
 import 'package:na_testing/src/location/geolocation_mimic.dart';
+import 'package:na_testing/src/media/airplay_mimic.dart';
 import 'package:na_testing/src/media/audio_engine_mimic.dart';
+import 'package:na_testing/src/media/google_cast_mimic.dart';
 import 'package:na_testing/src/media/media_session_mimic.dart';
 import 'package:na_testing/src/meetings/meeting_port_mimics.dart';
 import 'package:na_testing/src/notifications/notifications_mimic.dart';
@@ -51,6 +53,8 @@ final class TestContainer {
     required this.speaksFeed,
     required this.eventsFeed,
     required this.places,
+    required this.googleCast,
+    required this.airPlay,
   });
 
   factory TestContainer.build({
@@ -61,6 +65,7 @@ final class TestContainer {
     Map<String, String> storedValues = const {},
     LegacyStoreRead legacyStore = const LegacyStoreAbsent(),
     AppInfo appInfo = testAppInfo,
+    AirPlayRoute airPlay = const AirPlayUnsupported(),
   }) => TestContainer.buildAt(
     time: TestTime.copenhagen(startAt: anInstant()),
     extra: extra,
@@ -70,6 +75,7 @@ final class TestContainer {
     storedValues: storedValues,
     legacyStore: legacyStore,
     appInfo: appInfo,
+    airPlay: airPlay,
   );
 
   factory TestContainer.buildAt({
@@ -81,6 +87,7 @@ final class TestContainer {
     Map<String, String> storedValues = const {},
     LegacyStoreRead legacyStore = const LegacyStoreAbsent(),
     AppInfo appInfo = testAppInfo,
+    AirPlayRoute airPlay = const AirPlayUnsupported(),
   }) {
     final testTime = time;
     final events = RecordingEventBus();
@@ -113,6 +120,11 @@ final class TestContainer {
     final speaks = SpeaksFeedMimic.sample();
     final calendar = EventsFeedMimic.sample();
     final placesMimic = PlacesMimic();
+    final googleCast = GoogleCastMimic(
+      startsWith: const GoogleCastNoReceivers(),
+      receiverAt: Duration.zero,
+    );
+    final airPlayMimic = AirPlayMimic(route: airPlay);
     final container = ProviderContainer(
       overrides: [
         clockProvider.overrideWithValue(FakeClock(time: testTime)),
@@ -131,6 +143,8 @@ final class TestContainer {
         notificationsPortProvider.overrideWithValue(notifications),
         audioEnginePortProvider.overrideWithValue(engine),
         mediaSessionPortProvider.overrideWithValue(session),
+        googleCastPortProvider.overrideWithValue(googleCast),
+        airPlayPortProvider.overrideWithValue(airPlayMimic),
         audiobooksPortProvider.overrideWithValue(audiobooks),
         readingsPortProvider.overrideWithValue(readings),
         ...switch (meetingPorts) {
@@ -176,6 +190,8 @@ final class TestContainer {
       speaksFeed: speaks,
       eventsFeed: calendar,
       places: placesMimic,
+      googleCast: googleCast,
+      airPlay: airPlayMimic,
     );
   }
 
@@ -198,6 +214,8 @@ final class TestContainer {
   final SpeaksFeedMimic speaksFeed;
   final EventsFeedMimic eventsFeed;
   final PlacesMimic places;
+  final GoogleCastMimic googleCast;
+  final AirPlayMimic airPlay;
 
   T read<T>(ProviderListenable<T> provider) => container.read(provider);
 
@@ -206,5 +224,7 @@ final class TestContainer {
     await events.dispose();
     await engine.dispose();
     await session.dispose();
+    await googleCast.dispose();
+    await airPlay.dispose();
   }
 }

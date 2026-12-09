@@ -19,6 +19,7 @@ void main() {
           'app',
           'packages/core/na_kernel',
           'packages/core/na_design',
+          'packages/adapters/adapter_x',
         ],
       ),
       appPubspecPath: aPubspec(name: 'na_app', dependencies: const ['flutter']),
@@ -31,6 +32,13 @@ void main() {
         dependencies: const ['flutter'],
       ),
       '/repo/packages/core/na_design/test/w_test.dart': '',
+      '/repo/packages/adapters/adapter_x/pubspec.yaml': aPubspec(
+        name: 'adapter_x',
+        devDependencies: const ['pigeon'],
+      ),
+      '/repo/packages/adapters/adapter_x/pigeons/b_api.dart': '',
+      '/repo/packages/adapters/adapter_x/pigeons/a_api.dart': '',
+      '/repo/packages/adapters/adapter_x/pigeons/notes.txt': '',
     },
   );
 
@@ -260,6 +268,8 @@ void main() {
       expect(runner.passedThroughDisplays, [
         'flutter pub get',
         'dart run build_runner build --delete-conflicting-outputs',
+        'dart run pigeon --input pigeons/a_api.dart',
+        'dart run pigeon --input pigeons/b_api.dart',
         'flutter gen-l10n',
       ]);
       expect(
@@ -293,4 +303,25 @@ void main() {
       );
     },
   );
+
+  test('gen pigeon runs each schema of packages using pigeon', () async {
+    final runner = ProcessRunnerMimic();
+    final code = await runCli(
+      context: aContext(
+        files: workspace(),
+        console: ConsoleMimic(),
+        processes: runner,
+      ),
+      arguments: ['gen', 'pigeon'],
+    );
+    expect(code.value, 0);
+    expect(runner.passedThroughDisplays, [
+      'dart run pigeon --input pigeons/a_api.dart',
+      'dart run pigeon --input pigeons/b_api.dart',
+    ]);
+    expect(
+      runner.passedThrough.first.workingDirectory.value,
+      '/repo/packages/adapters/adapter_x',
+    );
+  });
 }

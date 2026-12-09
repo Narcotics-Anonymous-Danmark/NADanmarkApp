@@ -50,12 +50,28 @@ Future<void> events(PatrolIntegrationTester $) async {
   await row.waitUntilVisible();
   await row.tap(settlePolicy: SettlePolicy.noSettle);
   await $.pump(const Duration(seconds: 3));
-  await $.native.pressBack();
+  await leaveBrowser($);
   await $.pumpAndSettle();
   await row.waitUntilVisible();
   if (!$(const Key('events-list')).exists) {
     fail('the events list is not shown after returning from the browser');
   }
+}
+
+const String chromePackage = 'com.android.chrome';
+
+Future<void> leaveBrowser(PatrolIntegrationTester $) async {
+  for (final _ in const ['first', 'second', 'third']) {
+    await $.native.pressBack();
+    await $.pump(const Duration(seconds: 2));
+    final browser = await $.native.getNativeViews(
+      Selector(pkg: chromePackage),
+    );
+    if (browser.isEmpty) {
+      return;
+    }
+  }
+  fail('the in-app browser did not close');
 }
 
 void main() {

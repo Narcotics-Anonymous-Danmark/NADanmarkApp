@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart' show fail;
 import 'package:na_app/app/na_danmark_app.dart';
@@ -55,6 +55,7 @@ Future<void> audiobooks(PatrolIntegrationTester $) async {
   }
   await $(const Key('docked-player')).waitUntilVisible();
   await $(const Key('book-continue-header')).waitUntilVisible();
+  expectRouteButtons($);
   await $(const Key('player-close')).tap(settlePolicy: SettlePolicy.noSettle);
   await $.pumpAndSettle();
   await $(const Key('back-button')).tap();
@@ -72,5 +73,24 @@ Future<void> audiobooks(PatrolIntegrationTester $) async {
 void main() {
   if (underPatrolRunner) {
     patrolTest(audiobooksName, audiobooks);
+  }
+}
+
+void expectRouteButtons(PatrolIntegrationTester $) {
+  final googleCast = $(const Key('player-google-cast')).exists;
+  final airPlay = $(const Key('player-airplay')).exists;
+  switch (defaultTargetPlatform) {
+    case TargetPlatform.iOS:
+      if (!googleCast || !airPlay) {
+        fail('iOS shows the Google Cast and AirPlay buttons');
+      }
+    case TargetPlatform.android ||
+        TargetPlatform.fuchsia ||
+        TargetPlatform.linux ||
+        TargetPlatform.macOS ||
+        TargetPlatform.windows:
+      if (airPlay) {
+        fail('Android shows no AirPlay button');
+      }
   }
 }

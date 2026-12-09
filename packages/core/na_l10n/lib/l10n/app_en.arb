@@ -707,12 +707,12 @@
   "@speakForget": {
     "description": "Legacy key SPEAK_FORGET"
   },
-  "playerCast": "Play on Chromecast",
-  "@playerCast": {
-    "description": "Legacy key PLAYER_CAST"
+  "playerGoogleCast": "Play with Google Cast",
+  "@playerGoogleCast": {
+    "description": "Legacy key PLAYER_CAST, reworded from Chromecast to Google Cast"
   },
-  "playerCastConnected": "Casting — tap for options",
-  "@playerCastConnected": {
+  "playerGoogleCastConnected": "Casting — tap for options",
+  "@playerGoogleCastConnected": {
     "description": "Legacy key PLAYER_CAST_CONNECTED"
   },
   "playerPlayingOn": "Playing on {device}",
@@ -724,9 +724,13 @@
       }
     }
   },
-  "playerConnectingToCast": "Connecting to Chromecast…",
-  "@playerConnectingToCast": {
-    "description": "Legacy key PLAYER_CONNECTING_TO_CAST"
+  "playerGoogleCastDevice": "Google Cast",
+  "@playerGoogleCastDevice": {
+    "description": "Shown as the receiver name when a Google Cast receiver reports no name (legacy hard-coded fallback \"Chromecast\")"
+  },
+  "playerConnectingToGoogleCast": "Connecting to Google Cast…",
+  "@playerConnectingToGoogleCast": {
+    "description": "Legacy key PLAYER_CONNECTING_TO_CAST, reworded from Chromecast to Google Cast"
   },
   "playerAirplay": "AirPlay",
   "@playerAirplay": {

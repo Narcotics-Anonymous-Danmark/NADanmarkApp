@@ -38,7 +38,7 @@ void main() {
       manifest(name: 'na_ports', deps: ['na_kernel', 'flutter_riverpod']),
       manifest(
         name: 'na_design',
-        deps: ['flutter', 'na_kernel', 'flutter_svg'],
+        deps: ['flutter', 'na_kernel', 'flutter_svg', 'path_parsing'],
       ),
       manifest(
         name: 'na_l10n',

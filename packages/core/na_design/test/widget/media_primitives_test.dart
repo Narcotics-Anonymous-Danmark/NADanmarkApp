@@ -179,4 +179,105 @@ void main() {
     expect(find.bySemanticsLabel('Loading'), findsOneWidget);
     handle.dispose();
   });
+
+  testWidgets('Google Cast glyphs are NA blue and tap', (tester) async {
+    final taps = <NaGoogleCastGlyph>[];
+    await pumpFramed(
+      tester,
+      Row(
+        children: [
+          for (final glyph in NaGoogleCastGlyph.values)
+            NaGoogleCastButton(
+              key: Key('google-cast-${glyph.name}'),
+              glyph: glyph,
+              label: NaLabel(glyph.name),
+              onPressed: () => taps.add(glyph),
+            ),
+        ],
+      ),
+    );
+    for (final glyph in NaGoogleCastGlyph.values) {
+      await tester.tap(find.byKey(Key('google-cast-${glyph.name}')));
+    }
+    expect(taps, NaGoogleCastGlyph.values);
+    expect(
+      find.bySemanticsLabel('connected'),
+      findsOneWidget,
+    );
+    await expectGolden(finder: goldenTarget, name: 'google_cast_glyphs');
+    final painter = GoogleCastPainter(
+      color: NaColors.light.primary,
+      frame: GoogleCastFrame.idle,
+    );
+    expect(painter.shouldRepaint(painter), isFalse);
+    expect(
+      painter.shouldRepaint(
+        GoogleCastPainter(
+          color: NaColors.light.primary,
+          frame: GoogleCastFrame.connected,
+        ),
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('the connecting glyph steps through one, two and three bars', (
+    tester,
+  ) async {
+    await pumpFramed(
+      tester,
+      Row(
+        children: [
+          for (final phase in NaGoogleCastPhase.values)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: SizedBox.square(
+                dimension: 28,
+                child: CustomPaint(
+                  painter: GoogleCastPainter(
+                    color: NaColors.light.primary,
+                    frame: GoogleCastFrame.connecting(phase: phase),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    await expectGolden(
+      finder: goldenTarget,
+      name: 'google_cast_connecting_phases',
+    );
+    await pumpFramed(
+      tester,
+      const NaGoogleCastIcon(
+        glyph: NaGoogleCastGlyph.connecting,
+        size: 28,
+      ),
+    );
+    GoogleCastFrame shown() => switch (tester
+        .widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(NaGoogleCastIcon),
+            matching: find.byType(CustomPaint),
+          ),
+        )
+        .painter) {
+      final GoogleCastPainter painter => painter.frame,
+      CustomPainter() || null => throw StateError('no Google Cast glyph'),
+    };
+    final seen = <GoogleCastFrame>[];
+    for (final _ in NaGoogleCastPhase.values) {
+      seen.add(shown());
+      await tester.pump(NaGoogleCastIcon.frame);
+    }
+    expect(seen, [
+      for (final phase in NaGoogleCastPhase.values)
+        GoogleCastFrame.connecting(phase: phase),
+    ]);
+    expect(
+      shown(),
+      GoogleCastFrame.connecting(phase: NaGoogleCastPhase.oneBar),
+    );
+  });
 }

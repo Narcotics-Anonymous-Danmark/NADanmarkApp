@@ -14,17 +14,28 @@ extension type const EngineFailureDetail(String text) {}
 
 @immutable
 final class EngineItem {
-  const EngineItem({required this.url, required this.title});
+  const EngineItem({
+    required this.url,
+    required this.title,
+    required this.album,
+    required this.length,
+  });
 
   final AudioUrl url;
   final TrackTitle title;
+  final PlaylistTitle album;
+  final MediaLength length;
 
   @override
-  int get hashCode => Object.hash(url, title);
+  int get hashCode => Object.hash(url, title, album, length);
 
   @override
   bool operator ==(Object other) =>
-      other is EngineItem && other.url == url && other.title == title;
+      other is EngineItem &&
+      other.url == url &&
+      other.title == title &&
+      other.album == album &&
+      other.length == length;
 
   @override
   String toString() => 'EngineItem(${url.uri})';

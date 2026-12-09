@@ -15,8 +15,9 @@ Future<PlayerHarness> pumpBar({
   Language language = Language.english,
   EngineStart start = EngineStart.whenPlayed,
   MediaLength length = const UnknownLength(),
+  AirPlayRoute airPlay = const AirPlayUnsupported(),
 }) async {
-  final harness = playerHarness(start: start);
+  final harness = playerHarness(start: start, airPlay: airPlay);
   harness.engine.reportedLength = length;
   await pumpFeature(
     tester: tester,

@@ -18,7 +18,7 @@ same PR as the change it describes.
 | 6 | events, home | Calendar feed, events page, home assembled from slices 0/3/6 |
 | 7 | meetings-map | Map, auto radius, clusters, places search, details modal. Implemented in `openspec/changes/slice-7-map-search` |
 | 8 | parity release | legacy-migration, localisation parity, first store release 2.0.0 |
-| 9 | cast/airplay, dark theme | Chromecast handoff, AirPlay picker, dark tokens |
+| 9 | google cast/airplay (dark theme deferred) | Google Cast handoff, AirPlay picker and Now Playing, NA-blue route buttons. Implemented in `openspec/changes/slice-9-google-cast-airplay`; the dark theme is a later change |
 
 ## Pages
 
@@ -245,10 +245,10 @@ collapse into one ICU plural key. Values shown are the legacy strings.
 | `SPEAK_LOAD_ERROR_BODY` | Tjek din internetforbindelse og prøv igen. | Check your internet connection and try again. | `speakLoadErrorBody` | ported |
 | `SPEAK_RETRY` | Prøv igen | Try again | `speakRetry` | ported |
 | `SPEAK_FORGET` | Fjern fra listen | Remove from list | `speakForget` | ported |
-| `PLAYER_CAST` | Afspil på Chromecast | Play on Chromecast | `playerCast` | ported |
-| `PLAYER_CAST_CONNECTED` | Caster – tryk for valgmuligheder | Casting — tap for options | `playerCastConnected` | ported |
+| `PLAYER_CAST` | Afspil på Chromecast | Play on Chromecast | `playerGoogleCast` | reworded: Afspil med Google Cast / Play with Google Cast |
+| `PLAYER_CAST_CONNECTED` | Caster – tryk for valgmuligheder | Casting — tap for options | `playerGoogleCastConnected` | ported |
 | `PLAYER_PLAYING_ON` | Afspiller på {{device}} | Playing on {{device}} | `playerPlayingOn` | ported |
-| `PLAYER_CONNECTING_TO_CAST` | Forbinder til Chromecast… | Connecting to Chromecast… | `playerConnectingToCast` | ported |
+| `PLAYER_CONNECTING_TO_CAST` | Forbinder til Chromecast… | Connecting to Chromecast… | `playerConnectingToGoogleCast` | reworded: Forbinder til Google Cast… / Connecting to Google Cast… |
 | `PLAYER_AIRPLAY` | AirPlay | AirPlay | `playerAirplay` | ported |
 
 New ARB keys with no legacy counterpart (hard-coded Danish in legacy templates
@@ -277,6 +277,8 @@ Slice 6 added: `loadingEvents` (the legacy hard-coded "Loading Events..."),
 Slice 7 added: `mapUnavailable` (shown instead of the map when no Google
 Maps key is configured) and `mapClearSearch` (the label of the place search
 field's clear button).
+Slice 9 added: `playerGoogleCastDevice` ("Google Cast", the name shown for
+a receiver without one; the legacy template hard-coded "Chromecast").
 Planned for later slices: `contactMeetingListChangesTitle`, `contactMeetingListServant`,
 `contactNaOnlineTitle`, `contactAboutTitle`, `contactBuildType`,
 `contactVersion`, `contactFinePrintTitle`, `contactFinePrintBody`,
@@ -290,8 +292,8 @@ Planned for later slices: `contactMeetingListChangesTitle`, `contactMeetingListS
 |---|---|
 | `cordova-plugin-media` (AVPlayer / MediaPlayer) | `just_audio` + `audio_session` (`adapter_audio`) |
 | `cordova-plugin-music-controls2` | `audio_service` (`adapter_audio`; covers copied to the cache directory with `path_provider`) |
-| `na-cast` (local plugin, Cast sender SDK) | `na_cast` Flutter plugin, same Kotlin/Swift over MethodChannel/EventChannel |
-| `na-airplay-picker` (local plugin) | `na_airplay_picker` Flutter plugin, `UiKitView` around `AVRoutePickerView` |
+| `na-cast` (local plugin, Cast sender SDK) | `adapter_google_cast` Flutter plugin: the legacy Kotlin/Swift behind a Pigeon host API and event stream; Cast SDK via Gradle and the official Swift package `google-cast-ios-sdk` |
+| `na-airplay-picker` (local plugin) | `adapter_airplay` Flutter plugin (iOS, Swift package): the legacy hidden `AVRoutePickerView`, pinned to the safe area, behind a Pigeon host API and event stream |
 | `cordova-plugin-googlemaps-2` (map, clusters, `LocationService`, `Geocoder`, `Spherical`) | `google_maps_flutter` (`adapter_google_maps`), pure Dart clustering (`MarkerClusterer` in `na_kernel`), `geolocator`, kernel haversine (`GreatCircle`); the `Geocoder` is replaced by Place Details by `place_id` |
 | Places JS SDK in `index.html` | Places web service (`place/autocomplete/json`, `place/details/json`) through `adapter_places` |
 | `cordova-plugin-local-notification` | `flutter_local_notifications` |

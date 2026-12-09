@@ -1,8 +1,10 @@
+import 'package:adapter_airplay/adapter_airplay.dart';
 import 'package:adapter_assets/adapter_assets.dart';
 import 'package:adapter_audio/adapter_audio.dart';
 import 'package:adapter_bmlt/adapter_bmlt.dart';
 import 'package:adapter_clock/adapter_clock.dart';
 import 'package:adapter_geolocation/adapter_geolocation.dart';
+import 'package:adapter_google_cast/adapter_google_cast.dart';
 import 'package:adapter_google_maps/adapter_google_maps.dart';
 import 'package:adapter_jft/adapter_jft.dart';
 import 'package:adapter_legacy_store/adapter_legacy_store.dart';
@@ -13,6 +15,7 @@ import 'package:adapter_storage/adapter_storage.dart';
 import 'package:adapter_wordpress/adapter_wordpress.dart';
 import 'package:dio/dio.dart';
 import 'package:feature_meetings_map/feature_meetings_map.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:na_app/composition/app_config.dart';
@@ -82,6 +85,17 @@ Future<List<Override>> platformOverrides() async => [
   ...jftOverrides(bundle: rootBundle),
   ...assetsOverrides(bundle: rootBundle),
   ...await startAudio(bundle: rootBundle),
+  ...googleCastOverrides(),
+  ...airPlayOverrides(
+    platform: switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => AirPlayPlatform.ios,
+      TargetPlatform.android ||
+      TargetPlatform.fuchsia ||
+      TargetPlatform.linux ||
+      TargetPlatform.macOS ||
+      TargetPlatform.windows => AirPlayPlatform.other,
+    },
+  ),
   ...linksOverrides(),
   ...geolocationOverrides(platform: GeolocatorPlatform.instance),
   ...notificationsOverrides(
