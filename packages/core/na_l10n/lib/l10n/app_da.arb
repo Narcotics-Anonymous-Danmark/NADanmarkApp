@@ -707,12 +707,12 @@
   "@speakForget": {
     "description": "Legacy key SPEAK_FORGET"
   },
-  "playerCast": "Afspil på Chromecast",
-  "@playerCast": {
-    "description": "Legacy key PLAYER_CAST"
+  "playerGoogleCast": "Afspil med Google Cast",
+  "@playerGoogleCast": {
+    "description": "Legacy key PLAYER_CAST, reworded from Chromecast to Google Cast"
   },
-  "playerCastConnected": "Caster – tryk for valgmuligheder",
-  "@playerCastConnected": {
+  "playerGoogleCastConnected": "Caster – tryk for valgmuligheder",
+  "@playerGoogleCastConnected": {
     "description": "Legacy key PLAYER_CAST_CONNECTED"
   },
   "playerPlayingOn": "Afspiller på {device}",
@@ -724,9 +724,13 @@
       }
     }
   },
-  "playerConnectingToCast": "Forbinder til Chromecast…",
-  "@playerConnectingToCast": {
-    "description": "Legacy key PLAYER_CONNECTING_TO_CAST"
+  "playerGoogleCastDevice": "Google Cast",
+  "@playerGoogleCastDevice": {
+    "description": "Shown as the receiver name when a Google Cast receiver reports no name (legacy hard-coded fallback \"Chromecast\")"
+  },
+  "playerConnectingToGoogleCast": "Forbinder til Google Cast…",
+  "@playerConnectingToGoogleCast": {
+    "description": "Legacy key PLAYER_CONNECTING_TO_CAST, reworded from Chromecast to Google Cast"
   },
   "playerAirplay": "AirPlay",
   "@playerAirplay": {

@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:feature_media_player/src/application/media_player.dart';
 import 'package:feature_media_player/src/application/progress_text.dart';
+import 'package:feature_media_player/src/widgets/docked_airplay_button.dart';
+import 'package:feature_media_player/src/widgets/docked_google_cast_button.dart';
+import 'package:feature_media_player/src/widgets/docked_status_line.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:na_design/na_design.dart';
@@ -29,6 +32,8 @@ final class DockedPlayerBar extends ConsumerWidget {
             Row(
               children: [
                 Expanded(child: DockedTitles()),
+                DockedAirPlayButton(),
+                DockedGoogleCastButton(),
                 DockedCloseButton(),
               ],
             ),
@@ -90,13 +95,7 @@ final class DockedTitleLines extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        Text(
-          playlist.text,
-          key: const Key('docked-player-playlist'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.typography.caption,
-        ),
+        DockedStatusLine(playlist: playlist),
       ],
     );
   }

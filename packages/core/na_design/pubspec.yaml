@@ -13,6 +13,7 @@ dependencies:
   meta: 1.17.0
   na_kernel:
     path: ../na_kernel
+  path_parsing: 1.1.0
   phosphor_flutter: 2.1.0
 
 dev_dependencies:

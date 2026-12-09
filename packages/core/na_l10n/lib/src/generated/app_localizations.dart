@@ -1124,17 +1124,17 @@ abstract class AppLocalizations {
   /// **'Remove from list'**
   String get speakForget;
 
-  /// Legacy key PLAYER_CAST
+  /// Legacy key PLAYER_CAST, reworded from Chromecast to Google Cast
   ///
   /// In en, this message translates to:
-  /// **'Play on Chromecast'**
-  String get playerCast;
+  /// **'Play with Google Cast'**
+  String get playerGoogleCast;
 
   /// Legacy key PLAYER_CAST_CONNECTED
   ///
   /// In en, this message translates to:
   /// **'Casting — tap for options'**
-  String get playerCastConnected;
+  String get playerGoogleCastConnected;
 
   /// Legacy key PLAYER_PLAYING_ON
   ///
@@ -1142,11 +1142,17 @@ abstract class AppLocalizations {
   /// **'Playing on {device}'**
   String playerPlayingOn(String device);
 
-  /// Legacy key PLAYER_CONNECTING_TO_CAST
+  /// Shown as the receiver name when a Google Cast receiver reports no name (legacy hard-coded fallback "Chromecast")
   ///
   /// In en, this message translates to:
-  /// **'Connecting to Chromecast…'**
-  String get playerConnectingToCast;
+  /// **'Google Cast'**
+  String get playerGoogleCastDevice;
+
+  /// Legacy key PLAYER_CONNECTING_TO_CAST, reworded from Chromecast to Google Cast
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to Google Cast…'**
+  String get playerConnectingToGoogleCast;
 
   /// Legacy key PLAYER_AIRPLAY
   ///

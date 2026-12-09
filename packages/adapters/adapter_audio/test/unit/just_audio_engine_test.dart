@@ -176,6 +176,8 @@ final class PlayerMimic extends AudioPlayerPlatform {
 final EngineItem item = EngineItem(
   url: AudioUrl(Uri.parse('https://audio.test/chapter-1.mp3')),
   title: const TrackTitle('Chapter 1'),
+  album: const PlaylistTitle('Book'),
+  length: const UnknownLength(),
 );
 
 ({JustAudioEngine engine, PlatformMimic platform, List<EngineEvent> events})

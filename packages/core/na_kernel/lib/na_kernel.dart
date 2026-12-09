@@ -16,6 +16,8 @@ export 'src/maps/map_geometry.dart';
 export 'src/maps/map_markers.dart';
 export 'src/maps/meeting_pins.dart';
 export 'src/maps/places.dart';
+export 'src/media/airplay.dart';
+export 'src/media/google_cast.dart';
 export 'src/media/media_playlist.dart';
 export 'src/media/media_values.dart';
 export 'src/media/player_state.dart';

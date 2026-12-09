@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:feature_media_player/src/application/google_cast_engine.dart';
+import 'package:feature_media_player/src/application/google_cast_sessions.dart';
 import 'package:feature_media_player/src/application/resume_points.dart';
 import 'package:na_kernel/na_kernel.dart';
 import 'package:na_ports/na_ports.dart';
@@ -12,8 +14,12 @@ final class MediaPlayer extends Notifier<PlayerState> {
   _Item _item = const _NothingLoaded();
   _LastSave _lastSave = const _NeverSaved();
   _NotificationRequest _notificationRequest = _NotificationRequest.notMade;
+  _PlaybackRoute _route = _PlaybackRoute.local;
 
-  AudioEnginePort get _engine => ref.read(audioEnginePortProvider);
+  AudioEnginePort get _engine => switch (_route) {
+    _PlaybackRoute.local => ref.read(audioEnginePortProvider),
+    _PlaybackRoute.googleCast => ref.read(googleCastEngineProvider),
+  };
 
   MediaSessionPort get _session => ref.read(mediaSessionPortProvider);
 
@@ -25,10 +31,20 @@ final class MediaPlayer extends Notifier<PlayerState> {
 
   @override
   PlayerState build() {
-    final events = _engine.events.listen(_onEngine);
+    final local = ref.read(audioEnginePortProvider).events.listen(_onEngine);
+    final googleCast = ref
+        .read(googleCastEngineProvider)
+        .events
+        .listen(_onEngine);
     final commands = _session.commands.listen(_onRemote);
+    _route = _routeFor(session: ref.read(googleCastSessionProvider));
     ref
-      ..onDispose(() => unawaited(events.cancel()))
+      ..listen(
+        googleCastSessionProvider,
+        (_, session) => unawaited(_onCast(session: session)),
+      )
+      ..onDispose(() => unawaited(local.cancel()))
+      ..onDispose(() => unawaited(googleCast.cancel()))
       ..onDispose(() => unawaited(commands.cancel()));
     return const PlayerIdle();
   }
@@ -196,7 +212,12 @@ final class MediaPlayer extends Notifier<PlayerState> {
           length: track.label.length,
         );
         await _engine.load(
-          item: EngineItem(url: track.url, title: track.title),
+          item: EngineItem(
+            url: track.url,
+            title: track.title,
+            album: playlist.title,
+            length: track.label.length,
+          ),
           startAt: position,
           token: token,
         );
@@ -226,6 +247,48 @@ final class MediaPlayer extends Notifier<PlayerState> {
       state = const PlayerIdle();
     }
   }
+
+  Future<void> _onCast({required GoogleCastSession session}) async {
+    final wanted = _routeFor(session: session);
+    if (wanted == _route) {
+      return;
+    }
+    switch (state) {
+      case PlayerIdle():
+        _route = wanted;
+      case final PlayerActive active:
+        final from = _engine;
+        _route = wanted;
+        _item = const _NothingLoaded();
+        await from.release();
+        switch (wanted) {
+          case _PlaybackRoute.googleCast:
+            await _session.hide();
+          case _PlaybackRoute.local:
+            break;
+        }
+        await _startTrack(
+          playlist: active.playlist,
+          index: active.trackIndex,
+          position: active.position,
+        );
+        switch (active.status) {
+          case ActiveStatus.paused:
+            await pause();
+          case ActiveStatus.loading || ActiveStatus.playing:
+            break;
+        }
+    }
+  }
+
+  static _PlaybackRoute _routeFor({required GoogleCastSession session}) =>
+      switch (session) {
+        GoogleCastConnected() => _PlaybackRoute.googleCast,
+        GoogleCastNotStarted() ||
+        GoogleCastNoReceivers() ||
+        GoogleCastReceiversFound() ||
+        GoogleCastConnecting() => _PlaybackRoute.local,
+      };
 
   void _onEngine(EngineEvent event) {
     switch ((_item, state)) {
@@ -313,8 +376,8 @@ final class MediaPlayer extends Notifier<PlayerState> {
   }
 
   Future<void> _showSession() async {
-    switch (state) {
-      case final PlayerActive active:
+    switch ((_route, state)) {
+      case (_PlaybackRoute.local, final PlayerActive active):
         await _session.show(
           track: SessionTrack(
             id: active.track.id,
@@ -337,7 +400,8 @@ final class MediaPlayer extends Notifier<PlayerState> {
             position: active.position,
           ),
         );
-      case PlayerIdle():
+      case (_PlaybackRoute.googleCast, PlayerActive()):
+      case (_PlaybackRoute(), PlayerIdle()):
         return;
     }
   }
@@ -351,18 +415,21 @@ final class MediaPlayer extends Notifier<PlayerState> {
   };
 
   Future<void> _publishPlayback() async {
-    switch (state) {
-      case PlayerActive(:final status, :final position):
+    switch ((_route, state)) {
+      case (_PlaybackRoute.local, PlayerActive(:final status, :final position)):
         await _session.update(
           playback: SessionPlayback(status: status, position: position),
         );
-      case PlayerIdle():
+      case (_PlaybackRoute.googleCast, PlayerActive()):
+      case (_PlaybackRoute(), PlayerIdle()):
         return;
     }
   }
 }
 
 enum _NotificationRequest { notMade, made }
+
+enum _PlaybackRoute { local, googleCast }
 
 enum _SaveDue { due, notYet }
 

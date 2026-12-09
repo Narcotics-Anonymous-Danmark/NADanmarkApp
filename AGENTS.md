@@ -45,7 +45,8 @@ app is the behavioural reference; `openspec/specs/` is the contract.
 - No vague types (`Object`, `List<(Object, Object)>`) anywhere, tests included; never `dynamic` (wire conversion uses `Object?` at most).
 - JSON only through `json_serializable`: lenient, all-nullable wire DTOs in generated `part` files (`./bin/na gen json`), validated and mapped to domain types right away.
 - Exact dependency versions only (no `^`); internal packages are `version: 0.0.0`.
-- Generated code (l10n, JSON) only via `./bin/na gen`; never hand-written.
+- Generated code (l10n, JSON, Pigeon) only via `./bin/na gen`; never hand-written. Dart↔native calls go through Pigeon schemas in `pigeons/*.dart`, not hand-written method channels (`adapter_legacy_store` still predates this).
+- iOS plugins are Swift packages (`ios/<package>/Package.swift`); no new CocoaPods podspecs or pods.
 - Prefer established libraries over hand-rolled algorithms; no README files in random folders.
 - Functional collection operations; unmodifiable results.
 - Named parameters everywhere; no default values outside tests.
@@ -69,7 +70,7 @@ app is the behavioural reference; `openspec/specs/` is the contract.
 | `./bin/na test [unit\|widget\|acceptance\|e2e\|all] [--coverage]` | Run a test level |
 | `./bin/na coverage --merge --html --check` | Merge lcov, render HTML, enforce floors |
 | `./bin/na check` | Format, analyze, custom lints, ARB parity, dependency layers |
-| `./bin/na gen [l10n\|json\|assets\|all]` | Generate localisations, JSON part files, launcher icons and splash screens |
+| `./bin/na gen [l10n\|json\|pigeon\|assets\|all]` | Generate localisations, JSON part files, Pigeon platform channels, launcher icons and splash screens |
 | `./bin/na release version x.y.z [--build n]` | The only way to change version numbers |
 | `./bin/na release check\|android\|ios` | Signed store builds |
 | `./bin/na publish play\|testflight` | Upload to internal testing (CI, or `--yes` locally) |

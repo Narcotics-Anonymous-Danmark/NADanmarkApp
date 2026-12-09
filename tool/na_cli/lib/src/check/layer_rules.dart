@@ -82,6 +82,7 @@ final class LayerRules {
         'flutter',
         'flutter_svg',
         'na_kernel',
+        'path_parsing',
         'phosphor_flutter',
         'meta',
       },

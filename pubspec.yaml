@@ -37,6 +37,8 @@ workspace:
   - packages/adapters/adapter_notifications
   - packages/adapters/adapter_assets
   - packages/adapters/adapter_audio
+  - packages/adapters/adapter_airplay
+  - packages/adapters/adapter_google_cast
   - packages/adapters/adapter_wordpress
   - packages/features/feature_speaks
   - packages/features/feature_events

@@ -6,6 +6,11 @@
 		<true/>
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
+		<key>CFBundleLocalizations</key>
+		<array>
+			<string>da</string>
+			<string>en</string>
+		</array>
 		<key>CFBundleDisplayName</key>
 		<string>NA Danmark</string>
 		<key>CFBundleExecutable</key>
@@ -30,6 +35,15 @@
 		<false/>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>NaGoogleCastReceiverAppId</key>
+		<string>CC1AD845</string>
+		<key>NSBonjourServices</key>
+		<array>
+			<string>_googlecast._tcp</string>
+			<string>_CC1AD845._googlecast._tcp</string>
+		</array>
+		<key>NSLocalNetworkUsageDescription</key>
+		<string>NA Danmark uses your local network to find Google Cast devices, so you can play audiobooks and speaks on them.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Location will be used to show NA meetings in your area, in the meeting list and on the map. Your location is only used locally on your device.</string>
 		<key>UIApplicationSceneManifest</key>

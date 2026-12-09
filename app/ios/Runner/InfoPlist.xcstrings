@@ -1,0 +1,42 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "comment": "Shown when iOS asks for local network access, the first time the Google Cast button is tapped",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NA Danmark uses your local network to find Google Cast devices, so you can play audiobooks and speaks on them."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NA Danmark bruger dit lokale netværk til at finde Google Cast-enheder, så du kan afspille lydbøger og speaks på dem."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "comment": "Shown when iOS asks for location access for meetings nearby and the map",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location will be used to show NA meetings in your area, in the meeting list and on the map. Your location is only used locally on your device."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din placering bruges til at vise NA-møder i dit område, i mødelisten og på kortet. Placeringen bruges kun lokalt på din enhed."
+          }
+        }
+      }
+    }
+  }
+}

@@ -22,6 +22,33 @@ final class PlayerHarness {
 
   MediaSessionMimic get session => container.session;
 
+  GoogleCastMimic get googleCast => container.googleCast;
+
+  AirPlayMimic get airPlay => container.airPlay;
+
+  Future<void> connect({
+    GoogleCastReceiver receiver = const NamedReceiver(
+      name: GoogleCastDeviceName('Living room'),
+    ),
+  }) async {
+    googleCast.session(session: GoogleCastConnected(receiver: receiver));
+    await flush();
+  }
+
+  Future<void> disconnect() async {
+    googleCast.session(session: const GoogleCastReceiversFound());
+    await flush();
+  }
+
+  Future<void> receiver({
+    required ReceiverPhase phase,
+    Duration position = Duration.zero,
+    MediaLength length = const UnknownLength(),
+  }) async {
+    googleCast.report(phase: phase, position: position, length: length);
+    await flush();
+  }
+
   KeyValueStoreMimic get storage => container.storage;
 
   TestTime get time => container.time;
@@ -74,8 +101,12 @@ final class PlayerHarness {
 PlayerHarness playerHarness({
   Map<String, String> storedValues = const {},
   EngineStart start = EngineStart.whenPlayed,
+  AirPlayRoute airPlay = const AirPlayUnsupported(),
 }) {
-  final container = TestContainer.build(storedValues: storedValues);
+  final container = TestContainer.build(
+    storedValues: storedValues,
+    airPlay: airPlay,
+  );
   addTearDown(container.dispose);
   container.engine.start = start;
   container.read(mediaPlayerProvider);

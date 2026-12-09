@@ -18,6 +18,7 @@ export 'src/primitives/na_dialog_surface.dart';
 export 'src/primitives/na_disclosure_row.dart';
 export 'src/primitives/na_drawer_layout.dart';
 export 'src/primitives/na_fade_clip.dart';
+export 'src/primitives/na_google_cast_button.dart';
 export 'src/primitives/na_header_bar.dart';
 export 'src/primitives/na_icon_button.dart';
 export 'src/primitives/na_indeterminate_bar.dart';

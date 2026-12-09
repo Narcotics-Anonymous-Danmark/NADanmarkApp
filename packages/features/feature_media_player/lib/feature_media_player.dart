@@ -1,6 +1,12 @@
+export 'src/application/airplay_routes.dart';
+export 'src/application/google_cast_engine.dart';
+export 'src/application/google_cast_sessions.dart';
 export 'src/application/media_player.dart';
 export 'src/application/player_lifecycle.dart';
 export 'src/application/progress_text.dart';
 export 'src/application/resume_points.dart';
+export 'src/widgets/docked_airplay_button.dart';
+export 'src/widgets/docked_google_cast_button.dart';
 export 'src/widgets/docked_player_bar.dart';
+export 'src/widgets/docked_status_line.dart';
 export 'src/widgets/progress_line.dart';

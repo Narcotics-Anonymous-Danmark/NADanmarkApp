@@ -39,4 +39,6 @@ abstract final class NaIcons {
   static const IconData skipBack = PhosphorIconsRegular.skipBack;
   static const IconData skipForward = PhosphorIconsRegular.skipForward;
   static const IconData funnel = PhosphorIconsRegular.funnel;
+  static const IconData airPlay = PhosphorIconsRegular.airplay;
+  static const IconData airPlayActive = PhosphorIconsFill.airplay;
 }

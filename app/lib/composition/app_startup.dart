@@ -16,6 +16,9 @@ final class AppStartup {
     await container.read(jftControllerProvider.notifier).load();
     container
       ..read(anniversaryLanguageListenerProvider)
-      ..read(playerLifecycleProvider);
+      ..read(playerLifecycleProvider)
+      ..read(googleCastSessionProvider)
+      ..read(airPlayRouteProvider)
+      ..read(mediaPlayerProvider);
   }
 }

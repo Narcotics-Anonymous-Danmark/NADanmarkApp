@@ -538,10 +538,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get speakForget => 'Remove from list';
 
   @override
-  String get playerCast => 'Play on Chromecast';
+  String get playerGoogleCast => 'Play with Google Cast';
 
   @override
-  String get playerCastConnected => 'Casting — tap for options';
+  String get playerGoogleCastConnected => 'Casting — tap for options';
 
   @override
   String playerPlayingOn(String device) {
@@ -549,7 +549,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get playerConnectingToCast => 'Connecting to Chromecast…';
+  String get playerGoogleCastDevice => 'Google Cast';
+
+  @override
+  String get playerConnectingToGoogleCast => 'Connecting to Google Cast…';
 
   @override
   String get playerAirplay => 'AirPlay';
