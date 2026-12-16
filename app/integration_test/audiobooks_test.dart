@@ -77,10 +77,10 @@ final class _Fixture {
     await _patrol(
       const Key('book-chapter-0'),
     ).tap(settlePolicy: SettlePolicy.noSettle);
-    if (await _patrol.native.isPermissionDialogVisible(
+    if (await _patrol.platform.mobile.isPermissionDialogVisible(
       timeout: const Duration(seconds: 10),
     )) {
-      await _patrol.native.grantPermissionWhenInUse();
+      await _patrol.platform.mobile.grantPermissionWhenInUse();
     }
     await _patrol(const Key('docked-player')).waitUntilVisible();
     await _patrol(const Key('book-continue-header')).waitUntilVisible();

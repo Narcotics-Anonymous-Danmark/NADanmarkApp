@@ -96,16 +96,19 @@ dev_dependencies:
     path: ../tool/na_lints
   na_testing:
     path: ../packages/core/na_testing
-  patrol: 3.20.0
-  patrol_finders: 2.9.0
+  patrol: 4.12.0
+  patrol_finders: 3.7.1
   shared_preferences_platform_interface: 2.4.2
   very_good_analysis: 10.2.0
 
 flutter:
   uses-material-design: false
+  config:
+    enable-swift-package-manager: true
 
 patrol:
   app_name: NA Danmark
+  test_directory: integration_test
   android:
     package_name: dk.nadanmark.app
   ios:

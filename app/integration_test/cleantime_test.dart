@@ -54,10 +54,10 @@ final class _Fixture {
   }) => _open(
     tester: tester,
     answerPermission: () async {
-      if (await tester.native.isPermissionDialogVisible(
+      if (await tester.platform.mobile.isPermissionDialogVisible(
         timeout: const Duration(seconds: 10),
       )) {
-        await tester.native.grantPermissionWhenInUse();
+        await tester.platform.mobile.grantPermissionWhenInUse();
       }
     },
   );

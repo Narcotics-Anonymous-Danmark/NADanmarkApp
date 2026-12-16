@@ -140,10 +140,10 @@ final class _Fixture {
 
   Future<void> playTheSpeak() async {
     await _patrol(_row).tap(settlePolicy: SettlePolicy.noSettle);
-    if (await _patrol.native.isPermissionDialogVisible(
+    if (await _patrol.platform.mobile.isPermissionDialogVisible(
       timeout: const Duration(seconds: 10),
     )) {
-      await _patrol.native.grantPermissionWhenInUse();
+      await _patrol.platform.mobile.grantPermissionWhenInUse();
     }
     await _patrol(_player).waitUntilVisible();
   }

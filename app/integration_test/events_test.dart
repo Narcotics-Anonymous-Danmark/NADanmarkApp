@@ -33,6 +33,8 @@ final class _Fixture {
   static const EventSlug _kokna = EventSlug('kokna-31');
   static const String _chromePackage = 'com.android.chrome';
 
+  static final Selector _browser = Selector(pkg: _chromePackage);
+
   final PatrolIntegrationTester _patrol;
 
   static Future<_Fixture> open({
@@ -79,17 +81,25 @@ final class _Fixture {
 
   Future<void> leaveBrowser() async {
     for (final _ in const ['first', 'second', 'third']) {
-      await _patrol.native.pressBack();
-      await _patrol.pump(const Duration(seconds: 2));
-      final browser = await _patrol.native.getNativeViews(
-        Selector(pkg: _chromePackage),
+      await _patrol.platform.action(
+        android: _patrol.platform.android.pressBack,
       );
-      if (browser.isEmpty) {
+      await _patrol.pump(const Duration(seconds: 2));
+      if (await _browserViewCount() == 0) {
         return;
       }
     }
     fail('the in-app browser did not close');
   }
+
+  Future<int> _browserViewCount() => _patrol.platform.action.mobile(
+    android: () async => (await _patrol.platform.android.getNativeViews(
+      _browser.android,
+    )).roots.length,
+    ios: () async => (await _patrol.platform.ios.getNativeViews(
+      _browser.ios,
+    )).roots.length,
+  );
 
   Future<void> expectEventsList() async {
     await _patrol.pumpAndSettle();
