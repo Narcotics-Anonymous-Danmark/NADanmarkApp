@@ -1,6 +1,8 @@
 @Tags(['unit'])
 library;
 
+import 'dart:async';
+
 import 'package:feature_media_player/feature_media_player.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,55 +12,48 @@ import 'package:na_testing/na_testing.dart';
 
 import '../support/harness.dart';
 
-const PlaylistId basicText = PlaylistId('basic-text');
-const PlaylistId howAndWhy = PlaylistId('how-and-why');
-
-Map<String, String> resumeAt({
-  TrackIndex index = const TrackIndex(4),
-  Duration position = const Duration(seconds: 120),
-}) => aStoredResumePoint(
-  point: aResumePoint(trackIndex: index, position: position),
-);
-
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   group('Single global player and status', () {
     test('idle at start', () {
-      final harness = playerHarness();
-      expect(harness.state, const PlayerIdle());
+      final fixture = _Fixture();
+
+      expect(fixture.state, const PlayerIdle());
     });
   });
 
   group('Play semantics', () {
     test('continue a book', () async {
-      final harness = playerHarness(storedValues: resumeAt());
-      await harness.start();
-      expect(harness.active.trackIndex, const TrackIndex(4));
-      expect(harness.engine.loads.single.startAt, 120.seconds);
+      final fixture = _Fixture.resumingAt();
+
+      await fixture.start();
+
+      expect(fixture.active.trackIndex, const TrackIndex(4));
+      expect(fixture.engine.loads.single.startAt, 120.seconds);
       expect(
-        harness.engine.loads.single.item.url.uri.toString(),
+        fixture.engine.loads.single.item.url.uri.toString(),
         chapterTrackId(index: const TrackIndex(4)).value,
       );
     });
 
     test('explicit other chapter starts at zero', () async {
-      final harness = playerHarness(storedValues: resumeAt());
-      await harness.start(request: const StartTrack(index: TrackIndex(2)));
-      expect(harness.active.trackIndex, const TrackIndex(2));
-      expect(harness.engine.loads.single.startAt, Duration.zero);
+      final fixture = _Fixture.resumingAt();
+
+      await fixture.start(request: const StartTrack(index: TrackIndex(2)));
+
+      expect(fixture.active.trackIndex, const TrackIndex(2));
+      expect(fixture.engine.loads.single.startAt, Duration.zero);
     });
 
     test('tiny resume position is dropped', () async {
-      final harness = playerHarness(
-        storedValues: resumeAt(position: 2.seconds),
-      );
-      await harness.start();
-      expect(harness.engine.loads.single.startAt, Duration.zero);
+      final fixture = _Fixture.resumingAt(position: 2.seconds);
+
+      await fixture.start();
+
+      expect(fixture.engine.loads.single.startAt, Duration.zero);
     });
 
     test('stale resume track is found by id', () async {
-      final harness = playerHarness(
+      final fixture = _Fixture(
         storedValues: aStoredResumePoint(
           point: ResumePoint(
             trackId: chapterTrackId(index: const TrackIndex(3)),
@@ -69,69 +64,92 @@ void main() {
           ),
         ),
       );
-      await harness.start();
-      expect(harness.active.trackIndex, const TrackIndex(3));
-      expect(harness.engine.loads.single.startAt, 60.seconds);
+
+      await fixture.start();
+
+      expect(fixture.active.trackIndex, const TrackIndex(3));
+      expect(fixture.engine.loads.single.startAt, 60.seconds);
     });
 
-    test('the active playlist toggles instead of restarting', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.start();
-      expect(harness.active.status, ActiveStatus.paused);
-      await harness.start(request: const StartTrack(index: TrackIndex(0)));
-      expect(harness.active.status, ActiveStatus.playing);
-      expect(harness.engine.loads, hasLength(1));
+    test('starting the active playlist again pauses it', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.start();
+
+      expect(fixture.active.status, ActiveStatus.paused);
+    });
+
+    test('starting the paused chapter plays it without reloading', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.start();
+
+      await fixture.start(request: const StartTrack(index: TrackIndex(0)));
+
+      expect(fixture.active.status, ActiveStatus.playing);
+      expect(fixture.engine.loads, hasLength(1));
     });
 
     test('switching playlists keeps the place of the first', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.advance(42.seconds);
-      await harness.start(playlist: aBookPlaylist(id: howAndWhy));
-      expect(harness.storedPosition(), 42.seconds);
-      expect(harness.active.playlist.id, howAndWhy);
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.advance(by: 42.seconds);
+
+      await fixture.startPlaylist(playlist: aBookPlaylist(id: _howAndWhy));
+
+      expect(fixture.storedPosition(), 42.seconds);
+      expect(fixture.active.playlist.id, _howAndWhy);
     });
 
     test('an empty playlist does nothing', () async {
-      final harness = playerHarness();
-      await harness.start(
+      final fixture = _Fixture();
+
+      await fixture.startPlaylist(
         playlist: aBookPlaylist(chapters: const ChapterCount(0)),
       );
-      expect(harness.state, const PlayerIdle());
+
+      expect(fixture.state, const PlayerIdle());
     });
   });
 
   group('Track start and status transitions', () {
-    test('loading then playing', () async {
-      final harness = playerHarness(
-        storedValues: resumeAt(),
-        start: EngineStart.onCue,
-      );
-      await harness.start();
-      expect(harness.active.status, ActiveStatus.loading);
-      expect(harness.engine.loads.single.startAt, 120.seconds);
-      harness.engine.run();
-      await flush();
-      expect(harness.active.status, ActiveStatus.playing);
+    test('a track is loading until the engine runs', () async {
+      final fixture = _Fixture.resumingAt(start: EngineStart.onCue);
+
+      await fixture.start();
+
+      expect(fixture.active.status, ActiveStatus.loading);
+      expect(fixture.engine.loads.single.startAt, 120.seconds);
+    });
+
+    test('a loading track plays once the engine runs', () async {
+      final fixture = _Fixture.resumingAt(start: EngineStart.onCue);
+      await fixture.start();
+
+      await fixture.runEngine();
+
+      expect(fixture.active.status, ActiveStatus.playing);
     });
 
     test('engine length replaces the label', () async {
-      final harness = playerHarness();
-      harness.engine.reportedLength = KnownLength(duration: 491.seconds);
-      await harness.start();
-      expect(harness.active.length, KnownLength(duration: 491.seconds));
+      final fixture = _Fixture(length: KnownLength(duration: 491.seconds));
+
+      await fixture.start();
+
+      expect(fixture.active.length, KnownLength(duration: 491.seconds));
     });
 
     test(
       'a speak without a label takes the length reported while loading',
       () async {
-        final harness = playerHarness();
-        harness.engine.reportedLength = KnownLength(duration: 600.seconds);
-        await harness.start(playlist: aSpeakPlaylist());
-        expect(harness.active.length, KnownLength(duration: 600.seconds));
+        final fixture = _Fixture(length: KnownLength(duration: 600.seconds));
+
+        await fixture.startPlaylist(playlist: aSpeakPlaylist());
+
+        expect(fixture.active.length, KnownLength(duration: 600.seconds));
         expect(
-          harness.session.shown.last.length,
+          fixture.session.shown.last.length,
           KnownLength(duration: 600.seconds),
         );
       },
@@ -140,300 +158,405 @@ void main() {
     test(
       'a speak can be scrubbed once the engine reported its length',
       () async {
-        final harness = playerHarness();
-        harness.engine.reportedLength = KnownLength(duration: 600.seconds);
-        await harness.start(playlist: aSpeakPlaylist());
-        await harness.player.seekTo(position: 250.seconds);
+        final fixture = _Fixture(length: KnownLength(duration: 600.seconds));
+        await fixture.startPlaylist(playlist: aSpeakPlaylist());
+
+        await fixture.player.seekTo(position: 250.seconds);
         await flush();
-        expect(harness.engine.seeks, [250.seconds]);
-        expect(harness.active.position, 250.seconds);
+
+        expect(fixture.engine.seeks, [250.seconds]);
+        expect(fixture.active.position, 250.seconds);
         expect(
-          harness.storedPosition(kind: PlaylistKind.speak, id: aSpeakUrl),
+          fixture.storedPosition(kind: PlaylistKind.speak, id: aSpeakUrl),
           250.seconds,
         );
       },
     );
 
     test('the label length is used until the engine knows better', () async {
-      final harness = playerHarness(start: EngineStart.onCue);
-      await harness.start();
-      expect(harness.active.length, KnownLength(duration: 490.seconds));
+      final fixture = _Fixture(start: EngineStart.onCue);
+
+      await fixture.start();
+
+      expect(fixture.active.length, KnownLength(duration: 490.seconds));
     });
 
     test('events from a released item are ignored', () async {
-      final harness = playerHarness();
-      await harness.start();
-      final stale = harness.engine.token;
-      await harness.player.next();
+      final fixture = _Fixture();
+      await fixture.start();
+      final stale = fixture.engine.token;
+      await fixture.player.next();
       await flush();
-      harness.engine.emit(event: EngineEnded(token: stale));
-      await flush();
-      expect(harness.active.trackIndex, const TrackIndex(1));
+
+      await fixture.emit(event: EngineEnded(token: stale));
+
+      expect(fixture.active.trackIndex, const TrackIndex(1));
+    });
+
+    test('a track is loading while its load is held', () async {
+      final fixture = _Fixture(gate: LoadGate.held);
+
+      await fixture.beginStart();
+
+      expect(fixture.active.status, ActiveStatus.loading);
     });
 
     test('closing while a track loads does not start it', () async {
-      final harness = playerHarness();
-      harness.engine.gate = LoadGate.held;
-      final starting = harness.player.play(
-        playlist: aBookPlaylist(),
-        request: const ContinueListening(),
-      );
-      await flush();
-      expect(harness.active.status, ActiveStatus.loading);
-      await harness.player.stop();
-      harness.engine.openLoads();
-      await starting;
-      await flush();
-      expect(harness.state, const PlayerIdle());
-      expect(harness.engine.plays, const CallCount(0));
+      final fixture = _Fixture(gate: LoadGate.held);
+      await fixture.beginStart();
+
+      await fixture.player.stop();
+      await fixture.openLoads();
+
+      expect(fixture.state, const PlayerIdle());
+      expect(fixture.engine.plays, const CallCount(0));
     });
 
     test('positions while paused are ignored', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.player.pause();
-      harness.engine.emit(
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.player.pause();
+
+      await fixture.emit(
         event: EnginePosition(
-          token: harness.engine.token,
+          token: fixture.engine.token,
           position: 90.seconds,
         ),
       );
-      await flush();
-      expect(harness.active.position, Duration.zero);
+
+      expect(fixture.active.position, Duration.zero);
     });
   });
 
   group('Controls', () {
     test('skip forward', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.player.seekTo(position: 100.seconds);
-      await harness.player.seekBy(delta: MediaRules.skipForward);
-      expect(harness.active.position, 130.seconds);
-      expect(harness.engine.seeks.last, 130.seconds);
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.player.seekTo(position: 100.seconds);
+
+      await fixture.player.seekBy(delta: MediaRules.skipForward);
+
+      expect(fixture.active.position, 130.seconds);
+      expect(fixture.engine.seeks.last, 130.seconds);
     });
 
     test('skip backward stops at zero', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.player.seekBy(delta: -MediaRules.skipBackward);
-      expect(harness.active.position, Duration.zero);
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.player.seekBy(delta: -MediaRules.skipBackward);
+
+      expect(fixture.active.position, Duration.zero);
     });
 
     test('seek is clamped', () async {
-      final harness = playerHarness();
-      harness.engine.reportedLength = KnownLength(duration: 300.seconds);
-      await harness.start();
-      await harness.player.seekTo(position: 400.seconds);
-      expect(harness.active.position, 299.seconds);
-      expect(harness.storedPosition(), 299.seconds);
+      final fixture = _Fixture(length: KnownLength(duration: 300.seconds));
+      await fixture.start();
+
+      await fixture.player.seekTo(position: 400.seconds);
+
+      expect(fixture.active.position, 299.seconds);
+      expect(fixture.storedPosition(), 299.seconds);
+    });
+
+    test('stop goes idle', () async {
+      final fixture = _Fixture();
+      await fixture.startPlaylist(playlist: aSpeakPlaylist());
+
+      await fixture.stopAfter(elapsed: 250.seconds);
+
+      expect(fixture.state, const PlayerIdle());
     });
 
     test('stop keeps the resume point', () async {
-      final harness = playerHarness();
+      final fixture = _Fixture();
       final speak = aSpeakPlaylist();
-      await harness.start(playlist: speak);
-      await harness.advance(250.seconds);
-      await harness.player.stop();
-      await flush();
-      expect(harness.state, const PlayerIdle());
+      await fixture.startPlaylist(playlist: speak);
+
+      await fixture.stopAfter(elapsed: 250.seconds);
+
       expect(
-        harness.storedPosition(kind: PlaylistKind.speak, id: speak.id),
+        fixture.storedPosition(kind: PlaylistKind.speak, id: speak.id),
         250.seconds,
       );
-      expect(harness.engine.releases.value, greaterThanOrEqualTo(2));
-      expect(harness.session.visibility, SessionVisibility.hidden);
     });
 
-    test('pause and resume', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.advance(7.seconds);
-      await harness.player.pause();
+    test('stop releases the engine and hides the session', () async {
+      final fixture = _Fixture();
+      await fixture.startPlaylist(playlist: aSpeakPlaylist());
+
+      await fixture.stopAfter(elapsed: 250.seconds);
+
+      expect(fixture.engine.releases.value, greaterThanOrEqualTo(2));
+      expect(fixture.session.visibility, SessionVisibility.hidden);
+    });
+
+    test('pause keeps the place', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.advance(by: 7.seconds);
+
+      await fixture.player.pause();
       await flush();
-      expect(harness.active.status, ActiveStatus.paused);
-      expect(harness.storedPosition(), 7.seconds);
-      await harness.player.resume();
-      expect(harness.active.status, ActiveStatus.playing);
-      await harness.player.resume();
-      expect(harness.engine.plays, const CallCount(2));
+
+      expect(fixture.active.status, ActiveStatus.paused);
+      expect(fixture.storedPosition(), 7.seconds);
     });
 
-    test('previous and next stay inside the book', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.player.previous();
-      expect(harness.engine.loads, hasLength(1));
-      await harness.player.next();
-      expect(harness.active.trackIndex, const TrackIndex(1));
-      expect(harness.engine.loads.last.startAt, Duration.zero);
-      await harness.player.previous();
-      expect(harness.active.trackIndex, const TrackIndex(0));
-      await harness.start(request: const StartTrack(index: TrackIndex(4)));
-      await harness.player.next();
-      expect(harness.active.trackIndex, const TrackIndex(4));
+    test('resume plays again', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.player.pause();
+
+      await fixture.player.resume();
+
+      expect(fixture.active.status, ActiveStatus.playing);
+    });
+
+    test('resuming while playing does not play again', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.player.pause();
+      await fixture.player.resume();
+
+      await fixture.player.resume();
+
+      expect(fixture.engine.plays, const CallCount(2));
+    });
+
+    test('previous on the first chapter does nothing', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.player.previous();
+
+      expect(fixture.engine.loads, hasLength(1));
+    });
+
+    test('next starts the following chapter at zero', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.player.next();
+
+      expect(fixture.active.trackIndex, const TrackIndex(1));
+      expect(fixture.engine.loads.last.startAt, Duration.zero);
+    });
+
+    test('previous goes back one chapter', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.player.next();
+
+      await fixture.player.previous();
+
+      expect(fixture.active.trackIndex, const TrackIndex(0));
+    });
+
+    test('next on the last chapter does nothing', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.start(request: const StartTrack(index: TrackIndex(4)));
+
+      await fixture.player.next();
+
+      expect(fixture.active.trackIndex, const TrackIndex(4));
     });
 
     test('controls do nothing while idle', () async {
-      final harness = playerHarness();
-      await harness.player.pause();
-      await harness.player.resume();
-      await harness.player.toggle();
-      await harness.player.next();
-      await harness.player.previous();
-      await harness.player.seekTo(position: 5.seconds);
-      await harness.player.seekBy(delta: 5.seconds);
-      await harness.player.savePlace();
-      expect(harness.state, const PlayerIdle());
-      expect(harness.storage.writes, isEmpty);
+      final fixture = _Fixture();
+
+      await fixture.player.pause();
+      await fixture.player.resume();
+      await fixture.player.toggle();
+      await fixture.player.next();
+      await fixture.player.previous();
+      await fixture.player.seekTo(position: 5.seconds);
+      await fixture.player.seekBy(delta: 5.seconds);
+      await fixture.player.savePlace();
+
+      expect(fixture.state, const PlayerIdle());
+      expect(fixture.storage.writes, isEmpty);
     });
   });
 
   group('Auto-advance and end of playlist', () {
     test('chapter ends and the next starts', () async {
-      final harness = playerHarness(
-        storedValues: resumeAt(index: const TrackIndex(2)),
-      );
-      await harness.start();
-      harness.engine.finish();
-      await flush();
-      expect(harness.active.trackIndex, const TrackIndex(3));
-      expect(harness.engine.loads.last.startAt, Duration.zero);
+      final fixture = _Fixture.resumingAt(index: const TrackIndex(2));
+      await fixture.start();
+
+      await fixture.finishTrack();
+
+      expect(fixture.active.trackIndex, const TrackIndex(3));
+      expect(fixture.engine.loads.last.startAt, Duration.zero);
     });
 
     test('book finishes', () async {
-      final harness = playerHarness(
-        storedValues: resumeAt(index: const TrackIndex(4)),
-      );
-      await harness.start();
-      harness.engine.finish();
-      await flush();
-      expect(harness.state, const PlayerIdle());
-      expect(harness.stored(), const NotStarted());
-      expect(harness.index().points, isEmpty);
+      final fixture = _Fixture.resumingAt();
+      await fixture.start();
+
+      await fixture.finishTrack();
+
+      expect(fixture.state, const PlayerIdle());
+      expect(fixture.stored(), const NotStarted());
+      expect(fixture.index().points, isEmpty);
     });
 
     test('error stops and keeps the place', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.advance(40.seconds);
-      harness.engine.fail(detail: const EngineFailureDetail('404'));
-      await flush();
-      expect(harness.state, const PlayerIdle());
-      expect(harness.storedPosition(), 40.seconds);
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.advance(by: 40.seconds);
+
+      await fixture.failEngine(detail: const EngineFailureDetail('404'));
+
+      expect(fixture.state, const PlayerIdle());
+      expect(fixture.storedPosition(), 40.seconds);
     });
   });
 
   group('Resume points', () {
     test('periodic save cadence', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.advance(12.seconds);
-      final pointKey = PlaylistKind.book.pointKey(id: basicText);
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.advance(by: 12.seconds);
+
       expect(
-        harness.storage.writes.where((key) => key == pointKey),
+        fixture.storage.writes.where((key) => key == _basicTextPoint),
         hasLength(3),
       );
-      expect(harness.storedPosition(), 10.seconds);
+      expect(fixture.storedPosition(), 10.seconds);
     });
 
     test('index mirrors the point', () async {
-      final harness = playerHarness();
+      final fixture = _Fixture();
       final speak = aSpeakPlaylist();
-      await harness.start(playlist: speak);
-      await harness.advance(6.seconds);
+      await fixture.startPlaylist(playlist: speak);
+
+      await fixture.advance(by: 6.seconds);
+
       expect(
-        harness.index(kind: PlaylistKind.speak).stateOf(id: speak.id),
-        harness.stored(kind: PlaylistKind.speak, id: speak.id),
+        fixture.index(kind: PlaylistKind.speak).stateOf(id: speak.id),
+        fixture.stored(kind: PlaylistKind.speak, id: speak.id),
       );
     });
 
     test('malformed point is ignored', () async {
-      final harness = playerHarness(
+      final fixture = _Fixture(
         storedValues: {
           'mediaResume.book.basic-text': '{"trackIndex":"x","position":12}',
         },
       );
-      await harness.start();
-      expect(harness.active.trackIndex, const TrackIndex(0));
-      expect(harness.engine.loads.single.startAt, Duration.zero);
+
+      await fixture.start();
+
+      expect(fixture.active.trackIndex, const TrackIndex(0));
+      expect(fixture.engine.loads.single.startAt, Duration.zero);
     });
 
     test('background saves the place', () async {
-      final harness = playerHarness();
-      harness.container.read(playerLifecycleProvider);
-      await harness.start();
-      await harness.advance(42.seconds);
-      final binding = TestWidgetsFlutterBinding.instance
-        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed)
-        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
-        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
-        ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await flush();
-      expect(harness.storedPosition(), 42.seconds);
-      binding
-        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
-        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
-        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final fixture = _Fixture(lifecycle: _Lifecycle.observed);
+      await fixture.start();
+      await fixture.advance(by: 42.seconds);
+
+      await fixture.goToBackground();
+
+      expect(fixture.storedPosition(), 42.seconds);
     });
   });
 
   group('Background playback and lock-screen controls', () {
     test('lock-screen pause', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.advance(9.seconds);
-      harness.session.press(command: const RemotePause());
-      await flush();
-      expect(harness.active.status, ActiveStatus.paused);
-      expect(harness.storedPosition(), 9.seconds);
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.advance(by: 9.seconds);
+
+      await fixture.press(command: const RemotePause());
+
+      expect(fixture.active.status, ActiveStatus.paused);
+      expect(fixture.storedPosition(), 9.seconds);
       expect(
-        harness.session.lastPlayback,
+        fixture.session.lastPlayback,
         SessionPlayback(status: ActiveStatus.paused, position: 9.seconds),
       );
     });
 
-    test('headset toggle', () async {
-      final harness = playerHarness();
-      await harness.start();
-      harness.session.press(command: const RemoteToggle());
-      await flush();
-      expect(harness.active.status, ActiveStatus.paused);
-      harness.session.press(command: const RemotePlay());
-      await flush();
-      expect(harness.active.status, ActiveStatus.playing);
+    test('headset toggle pauses', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.press(command: const RemoteToggle());
+
+      expect(fixture.active.status, ActiveStatus.paused);
     });
 
-    test('remote commands map to the controls', () async {
-      final harness = playerHarness();
-      await harness.start();
-      harness.session.press(
-        command: const RemoteSeek(position: Duration(seconds: 60)),
-      );
-      await flush();
-      harness.session.press(command: const RemoteSkipForward());
-      await flush();
-      expect(harness.active.position, 90.seconds);
-      harness.session.press(command: const RemoteSkipBackward());
-      await flush();
-      expect(harness.active.position, 75.seconds);
-      harness.session.press(command: const RemoteNext());
-      await flush();
-      expect(harness.active.trackIndex, const TrackIndex(1));
-      harness.session.press(command: const RemotePrevious());
-      await flush();
-      expect(harness.active.trackIndex, const TrackIndex(0));
-      harness.session.press(command: const RemoteStop());
-      await flush();
-      expect(harness.state, const PlayerIdle());
+    test('remote play resumes after a headset toggle', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.press(command: const RemoteToggle());
+
+      await fixture.press(command: const RemotePlay());
+
+      expect(fixture.active.status, ActiveStatus.playing);
+    });
+
+    test('remote seek and skip forward move the position', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.press(command: const RemoteSeek(position: _oneMinute));
+      await fixture.press(command: const RemoteSkipForward());
+
+      expect(fixture.active.position, 90.seconds);
+    });
+
+    test('remote skip backward moves the position back', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.press(command: const RemoteSeek(position: _oneMinute));
+      await fixture.press(command: const RemoteSkipForward());
+
+      await fixture.press(command: const RemoteSkipBackward());
+
+      expect(fixture.active.position, 75.seconds);
+    });
+
+    test('remote next starts the next chapter', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.press(command: const RemoteNext());
+
+      expect(fixture.active.trackIndex, const TrackIndex(1));
+    });
+
+    test('remote previous goes back a chapter', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+      await fixture.press(command: const RemoteNext());
+
+      await fixture.press(command: const RemotePrevious());
+
+      expect(fixture.active.trackIndex, const TrackIndex(0));
+    });
+
+    test('remote stop goes idle', () async {
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.press(command: const RemoteStop());
+
+      expect(fixture.state, const PlayerIdle());
     });
 
     test('lock-screen metadata for a book', () async {
-      final harness = playerHarness();
+      final fixture = _Fixture();
       const cover = BundledCover(asset: AssetKey('covers/basic-text.png'));
-      await harness.start(playlist: aBookPlaylist(cover: cover));
+
+      await fixture.startPlaylist(playlist: aBookPlaylist(cover: cover));
+
       expect(
-        harness.session.lastTrack,
+        fixture.session.lastTrack,
         SessionTrack(
           id: chapterTrackId(index: const TrackIndex(0)),
           title: const TrackTitle('Chapter 1'),
@@ -445,32 +568,182 @@ void main() {
           next: Neighbour.available,
         ),
       );
-      expect(harness.session.visibility, SessionVisibility.shown);
+      expect(fixture.session.visibility, SessionVisibility.shown);
     });
 
     test('a speak has no chapter navigation', () async {
-      final harness = playerHarness();
-      await harness.start(playlist: aSpeakPlaylist());
-      expect(harness.session.lastTrack.previous, Neighbour.unavailable);
-      expect(harness.session.lastTrack.next, Neighbour.unavailable);
-      expect(harness.session.lastTrack.length, const UnknownLength());
+      final fixture = _Fixture();
+
+      await fixture.startPlaylist(playlist: aSpeakPlaylist());
+
+      expect(fixture.session.lastTrack.previous, Neighbour.unavailable);
+      expect(fixture.session.lastTrack.next, Neighbour.unavailable);
+      expect(fixture.session.lastTrack.length, const UnknownLength());
     });
 
     test('elapsed time is published at least every 5 s', () async {
-      final harness = playerHarness();
-      await harness.start();
-      final before = harness.session.playbacks.length;
-      await harness.advance(11.seconds);
-      expect(harness.session.playbacks.length - before, 2);
-      expect(harness.session.lastPlayback.status, ActiveStatus.playing);
+      final fixture = _Fixture();
+      await fixture.start();
+      final before = fixture.session.playbacks.length;
+
+      await fixture.advance(by: 11.seconds);
+
+      expect(fixture.session.playbacks.length - before, 2);
+      expect(fixture.session.lastPlayback.status, ActiveStatus.playing);
     });
 
     test('permission asked once', () async {
-      final harness = playerHarness();
-      await harness.start();
-      await harness.player.next();
+      final fixture = _Fixture();
+      await fixture.start();
+
+      await fixture.player.next();
       await flush();
-      expect(harness.container.notifications.promptCalls, const CallCount(1));
+
+      expect(fixture.promptCalls, const CallCount(1));
     });
   });
+}
+
+const PlaylistId _howAndWhy = PlaylistId('how-and-why');
+
+const Duration _oneMinute = Duration(seconds: 60);
+
+final StorageKey _basicTextPoint = PlaylistKind.book.pointKey(
+  id: const PlaylistId('basic-text'),
+);
+
+enum _Lifecycle { unobserved, observed }
+
+final class _Fixture {
+  factory _Fixture({
+    Map<String, String> storedValues = const {},
+    EngineStart start = EngineStart.whenPlayed,
+    MediaLength length = const UnknownLength(),
+    LoadGate gate = LoadGate.open,
+    _Lifecycle lifecycle = _Lifecycle.unobserved,
+  }) {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final harness = playerHarness(storedValues: storedValues, start: start);
+    harness.engine
+      ..reportedLength = length
+      ..gate = gate;
+    switch (lifecycle) {
+      case _Lifecycle.unobserved:
+        break;
+      case _Lifecycle.observed:
+        harness.container.read(playerLifecycleProvider);
+    }
+    return _Fixture._(harness: harness);
+  }
+
+  factory _Fixture.resumingAt({
+    TrackIndex index = const TrackIndex(4),
+    Duration position = const Duration(seconds: 120),
+    EngineStart start = EngineStart.whenPlayed,
+  }) => _Fixture(
+    storedValues: aStoredResumePoint(
+      point: aResumePoint(trackIndex: index, position: position),
+    ),
+    start: start,
+  );
+
+  const _Fixture._({required PlayerHarness harness}) : _harness = harness;
+
+  final PlayerHarness _harness;
+
+  MediaPlayer get player => _harness.player;
+
+  PlayerState get state => _harness.state;
+
+  PlayerActive get active => _harness.active;
+
+  AudioEngineMimic get engine => _harness.engine;
+
+  MediaSessionMimic get session => _harness.session;
+
+  KeyValueStoreMimic get storage => _harness.storage;
+
+  CallCount get promptCalls => _harness.container.notifications.promptCalls;
+
+  ResumeState stored({
+    PlaylistKind kind = PlaylistKind.book,
+    PlaylistId id = const PlaylistId('basic-text'),
+  }) => _harness.stored(kind: kind, id: id);
+
+  ResumeIndex index({PlaylistKind kind = PlaylistKind.book}) =>
+      _harness.index(kind: kind);
+
+  Duration storedPosition({
+    PlaylistKind kind = PlaylistKind.book,
+    PlaylistId id = const PlaylistId('basic-text'),
+  }) => _harness.storedPosition(kind: kind, id: id);
+
+  Future<void> start({StartRequest request = const ContinueListening()}) =>
+      _harness.start(request: request);
+
+  Future<void> startPlaylist({required MediaPlaylist playlist}) =>
+      _harness.start(playlist: playlist);
+
+  Future<void> beginStart() async {
+    unawaited(
+      _harness.player.play(
+        playlist: aBookPlaylist(),
+        request: const ContinueListening(),
+      ),
+    );
+    await flush();
+  }
+
+  Future<void> advance({required Duration by}) => _harness.advance(by);
+
+  Future<void> stopAfter({required Duration elapsed}) async {
+    await advance(by: elapsed);
+    await player.stop();
+    await flush();
+  }
+
+  Future<void> runEngine() async {
+    engine.run();
+    await flush();
+  }
+
+  Future<void> openLoads() async {
+    engine.openLoads();
+    await flush();
+  }
+
+  Future<void> finishTrack() async {
+    engine.finish();
+    await flush();
+  }
+
+  Future<void> failEngine({required EngineFailureDetail detail}) async {
+    engine.fail(detail: detail);
+    await flush();
+  }
+
+  Future<void> emit({required EngineEvent event}) async {
+    engine.emit(event: event);
+    await flush();
+  }
+
+  Future<void> press({required RemoteCommand command}) async {
+    session.press(command: command);
+    await flush();
+  }
+
+  Future<void> goToBackground() async {
+    final binding = TestWidgetsFlutterBinding.instance
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    addTearDown(() {
+      binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    await flush();
+  }
 }

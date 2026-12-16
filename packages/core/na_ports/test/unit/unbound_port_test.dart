@@ -11,6 +11,7 @@ void main() {
     test('fail loudly with the port name when read without an override', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
+
       expect(
         () => container.read(clockProvider),
         throwsA(

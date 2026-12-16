@@ -7,8 +7,11 @@ import '../support/dates.dart';
 
 void main() {
   group('AppVersion', () {
-    test('computes the Play version code with the legacy formula', () {
+    test('computes the Play version code of a 1.x version', () {
       expect(aVersion(major: 1, minor: 3).versionCode, 1110300001);
+    });
+
+    test('computes the Play version code of a 2.x version', () {
       expect(aVersion().versionCode, 1120000001);
     });
 

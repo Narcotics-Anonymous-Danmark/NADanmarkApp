@@ -7,139 +7,163 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:na_kernel/na_kernel.dart';
 import 'package:na_testing/na_testing.dart';
 
-const MapCamera fallbackCamera = MapCamera(
-  target: GeoPoint.searchFallback,
-  zoom: MapZoom.initial,
-);
-
-void expectValueSemantics<T>({
-  required T Function() build,
-  required T different,
-}) {
-  expect(build(), build());
-  expect(build().hashCode, build().hashCode);
-  expect(build(), isNot(different));
-}
-
-Future<void> flush() async {
-  for (var turn = 0; turn < 10; turn += 1) {
-    await Future<void>.delayed(Duration.zero);
-  }
-}
-
 void main() {
-  group('Value semantics', () {
-    test('map stages', () {
-      expectValueSemantics<MapStage>(
-        build: () => const PlacingCamera(),
-        different: const MapDrawn(
-          initial: fallbackCamera,
-          myLocation: MyLocationLayer.shown,
-        ),
+  group('map stages', () {
+    test('placing the camera compares by value', () {
+      expect(const PlacingCamera(), const PlacingCamera());
+      expect(const PlacingCamera().hashCode, const PlacingCamera().hashCode);
+      expect(const PlacingCamera(), isNot(_drawnShown));
+    });
+
+    test('a drawn map compares by its camera and location layer', () {
+      const drawn = MapDrawn(
+        initial: _fallbackCamera,
+        myLocation: MyLocationLayer.shown,
       );
-      expectValueSemantics<MapStage>(
-        build: () => const MapDrawn(
-          initial: fallbackCamera,
-          myLocation: MyLocationLayer.shown,
-        ),
-        different: const MapDrawn(
-          initial: fallbackCamera,
-          myLocation: MyLocationLayer.hidden,
-        ),
-      );
+
+      expect(_drawnShown, drawn);
+      expect(_drawnShown.hashCode, drawn.hashCode);
       expect(
-        const MapDrawn(
-          initial: fallbackCamera,
-          myLocation: MyLocationLayer.shown,
-        ).toString(),
-        contains('shown'),
+        _drawnShown,
+        isNot(
+          const MapDrawn(
+            initial: _fallbackCamera,
+            myLocation: MyLocationLayer.hidden,
+          ),
+        ),
       );
     });
 
-    test('details requests compare by ids and ticket', () {
+    test('a drawn map prints its location layer', () {
+      expect(_drawnShown.toString(), contains('shown'));
+    });
+  });
+
+  group('details requests', () {
+    test('compare by ids and ticket', () {
       final ticket = DetailsTicket();
       final ids = MeetingIds(ids: const [MeetingId(1)]);
-      expectValueSemantics<DetailsRequest>(
-        build: () => DetailsFor(meetings: ids, ticket: ticket),
-        different: DetailsFor(meetings: ids, ticket: DetailsTicket()),
-      );
-      expectValueSemantics<DetailsRequest>(
-        build: () => const NoDetails(),
-        different: DetailsFor(meetings: ids, ticket: ticket),
+      final request = DetailsFor(meetings: ids, ticket: ticket);
+      final same = DetailsFor(meetings: ids, ticket: ticket);
+
+      expect(request, same);
+      expect(request.hashCode, same.hashCode);
+      expect(
+        request,
+        isNot(DetailsFor(meetings: ids, ticket: DetailsTicket())),
       );
     });
 
-    test('map search states', () {
-      MapSearchState state({required MapSearchStatus status}) => MapSearchState(
+    test('no details compares by value', () {
+      final ids = MeetingIds(ids: const [MeetingId(1)]);
+
+      expect(const NoDetails(), const NoDetails());
+      expect(const NoDetails().hashCode, const NoDetails().hashCode);
+      expect(
+        const NoDetails(),
+        isNot(DetailsFor(meetings: ids, ticket: DetailsTicket())),
+      );
+    });
+  });
+
+  group('map search states', () {
+    test('compare by value', () {
+      final searched = MapSearchState(
         stage: const PlacingCamera(),
         markers: const [],
-        status: status,
+        status: MapSearchStatus.searched,
         details: const NoDetails(),
       );
-      expectValueSemantics<MapSearchState>(
-        build: () => state(status: MapSearchStatus.searched),
-        different: state(status: MapSearchStatus.failed),
+      final same = MapSearchState(
+        stage: const PlacingCamera(),
+        markers: const [],
+        status: MapSearchStatus.searched,
+        details: const NoDetails(),
       );
-    });
 
-    test('place suggestions and search states', () {
-      expectValueSemantics<PlaceSuggestions>(
-        build: () => Suggestions(predictions: [aarhusPlace.prediction]),
-        different: const NoSuggestions(),
-      );
-      expectValueSemantics<PlaceSuggestions>(
-        build: () => const NoSuggestions(),
-        different: Suggestions(predictions: const []),
-      );
-      expectValueSemantics<PlaceSearchState>(
-        build: () => const PlaceSearchState(
-          query: PlaceQuery('Aar'),
-          suggestions: NoSuggestions(),
-        ),
-        different: const PlaceSearchState(
-          query: PlaceQuery('Ode'),
-          suggestions: NoSuggestions(),
+      expect(searched, same);
+      expect(searched.hashCode, same.hashCode);
+      expect(
+        searched,
+        isNot(
+          MapSearchState(
+            stage: const PlacingCamera(),
+            markers: const [],
+            status: MapSearchStatus.failed,
+            details: const NoDetails(),
+          ),
         ),
       );
     });
   });
 
-  group('Before the native map is created', () {
-    TestContainer harness() {
-      final built = TestContainer.build();
-      addTearDown(built.dispose);
-      built.geolocation.delivery = const FixNever();
-      return built;
-    }
+  group('place suggestions', () {
+    test('suggestions compare by their predictions', () {
+      final suggestions = Suggestions(predictions: [aarhusPlace.prediction]);
+      final same = Suggestions(predictions: [aarhusPlace.prediction]);
 
-    Future<MapSearchController> open(TestContainer built) async {
-      final subscription = built.container.listen(
-        mapSearchProvider,
-        (previous, next) {},
+      expect(suggestions, same);
+      expect(suggestions.hashCode, same.hashCode);
+      expect(suggestions, isNot(const NoSuggestions()));
+    });
+
+    test('no suggestions differ from empty suggestions', () {
+      expect(const NoSuggestions(), const NoSuggestions());
+      expect(const NoSuggestions().hashCode, const NoSuggestions().hashCode);
+      expect(const NoSuggestions(), isNot(Suggestions(predictions: const [])));
+    });
+
+    test('place search states compare by query', () {
+      const state = PlaceSearchState(
+        query: PlaceQuery('Aar'),
+        suggestions: NoSuggestions(),
       );
-      addTearDown(subscription.close);
-      await flush();
-      return built.read(mapSearchProvider.notifier);
-    }
+      const same = PlaceSearchState(
+        query: PlaceQuery('Aar'),
+        suggestions: NoSuggestions(),
+      );
 
-    test('idles, retries and taps do nothing', () async {
-      final built = harness();
-      final controller = await open(built)
-        ..cameraIdle()
-        ..markerTapped(marker: MarkerKey.place);
-      await controller.retry();
-      expect(built.meetingSearch.spotsQueries, isEmpty);
-      expect(built.read(mapSearchProvider).details, const NoDetails());
+      expect(state, same);
+      expect(state.hashCode, same.hashCode);
+      expect(
+        state,
+        isNot(
+          const PlaceSearchState(
+            query: PlaceQuery('Ode'),
+            suggestions: NoSuggestions(),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('before the native map is created', () {
+    test('an idle and a retry do not search', () async {
+      final fixture = await _Fixture.open();
+
+      fixture.controller.cameraIdle();
+      await fixture.controller.retry();
+
+      expect(fixture.spotsQueries, isEmpty);
+    });
+
+    test('a marker tap opens no details', () async {
+      final fixture = await _Fixture.open();
+
+      fixture.controller.markerTapped(marker: MarkerKey.place);
+
+      expect(fixture.state.details, const NoDetails());
     });
 
     test('a chosen place is kept until the map exists', () async {
-      final built = harness();
-      final controller = await open(built);
-      await controller.showPlace(
+      final fixture = await _Fixture.open();
+
+      await fixture.controller.showPlace(
         description: aarhusPlace.description,
         point: aarhusPlace.point,
       );
-      expect(built.read(mapSearchProvider).markers, [
+
+      expect(fixture.state.markers, [
         PlaceMarker(
           description: aarhusPlace.description,
           point: aarhusPlace.point,
@@ -148,15 +172,62 @@ void main() {
     });
 
     test('a drawn map without a handle does not search', () async {
-      final built = harness();
-      final controller = await open(built);
-      built.time.advance(by: const Duration(seconds: 10));
-      await flush();
-      controller
-        ..cameraMoved(camera: fallbackCamera)
+      final fixture = await _Fixture.open();
+      await fixture.advance(by: const Duration(seconds: 10));
+
+      fixture.controller
+        ..cameraMoved(camera: _fallbackCamera)
         ..cameraIdle();
-      await controller.retry();
-      expect(built.meetingSearch.spotsQueries, isEmpty);
+      await fixture.controller.retry();
+
+      expect(fixture.spotsQueries, isEmpty);
     });
   });
+}
+
+const MapCamera _fallbackCamera = MapCamera(
+  target: GeoPoint.searchFallback,
+  zoom: MapZoom.initial,
+);
+
+const MapDrawn _drawnShown = MapDrawn(
+  initial: _fallbackCamera,
+  myLocation: MyLocationLayer.shown,
+);
+
+final class _Fixture {
+  const _Fixture._({required TestContainer harness}) : _harness = harness;
+
+  final TestContainer _harness;
+
+  static Future<_Fixture> open() async {
+    final harness = TestContainer.build();
+    addTearDown(harness.dispose);
+    harness.geolocation.delivery = const FixNever();
+    final subscription = harness.container.listen(
+      mapSearchProvider,
+      (previous, next) {},
+    );
+    addTearDown(subscription.close);
+    await _flush();
+    return _Fixture._(harness: harness);
+  }
+
+  MapSearchController get controller =>
+      _harness.read(mapSearchProvider.notifier);
+
+  MapSearchState get state => _harness.read(mapSearchProvider);
+
+  List<SpotsQuery> get spotsQueries => _harness.meetingSearch.spotsQueries;
+
+  Future<void> advance({required Duration by}) async {
+    _harness.time.advance(by: by);
+    await _flush();
+  }
+
+  static Future<void> _flush() async {
+    for (var turn = 0; turn < 10; turn += 1) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
 }

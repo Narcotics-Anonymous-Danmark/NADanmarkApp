@@ -8,44 +8,70 @@ import '../support/meetings.dart';
 
 void main() {
   group('Meeting value semantics', () {
-    test('a meeting equals an identical copy and differs by any field', () {
+    test('a meeting equals an identical copy', () {
       expect(aMeeting(), aMeeting());
       expect(aMeeting().hashCode, aMeeting().hashCode);
+    });
+
+    test('a meeting differs by id', () {
       expect(aMeeting(id: 2), isNot(aMeeting()));
+    });
+
+    test('a meeting differs by location lines', () {
       expect(aMeeting(locationLines: ['Andet']), isNot(aMeeting()));
+    });
+
+    test('a meeting differs by formats', () {
       expect(aMeeting(formats: ['O']), isNot(aMeeting()));
+    });
+
+    test('a meeting describes its id, name and times', () {
       expect(
         aMeeting().toString(),
         'Meeting(1, Bare for i dag, monday 19:00 - 20:00)',
       );
     });
+  });
 
-    test('the sealed parts compare by value', () {
-      expect(
-        const Mapped(
-          point: GeoPoint(latitude: Latitude(1), longitude: Longitude(2)),
-        ),
-        const Mapped(
-          point: GeoPoint(latitude: Latitude(1), longitude: Longitude(2)),
-        ),
-      );
+  group('the sealed parts', () {
+    test('mapped locations compare by value', () {
+      expect(_mapped, const Mapped(point: _point));
+    });
+
+    test('unmapped locations compare by value', () {
       expect(const Unmapped(), const Unmapped());
+    });
+
+    test('virtual links compare by value', () {
       expect(aVirtualLink(), aVirtualLink());
+    });
+
+    test('no virtual link differs from a link', () {
       expect(const NoVirtualLink(), isNot(aVirtualLink()));
+    });
+
+    test('dial-in numbers compare by value', () {
       expect(
         const DialInNumber(number: PhoneNumber('+45 1')),
         const DialInNumber(number: PhoneNumber('+45 1')),
       );
+    });
+
+    test('comments compare by value', () {
       expect(
         const Comment(text: CommentText('x')),
         const Comment(text: CommentText('x')),
       );
+    });
+
+    test('no comment differs from a comment', () {
       expect(const NoComment(), isNot(const Comment(text: CommentText('x'))));
+    });
+
+    test('the absent parts hash apart', () {
       expect(
         {
-          const Mapped(
-            point: GeoPoint(latitude: Latitude(1), longitude: Longitude(2)),
-          ).hashCode,
+          _mapped.hashCode,
           const Unmapped().hashCode,
           const NoDialIn().hashCode,
           const NoComment().hashCode,
@@ -112,23 +138,39 @@ void main() {
         expect(aMeeting().actions, [
           OpenDirections(
             uri: Uri.parse(
-              'https://www.google.com/maps/search/?api=1&query=55.476224,8.4606976',
+              'https://www.google.com/maps/search/'
+              '?api=1&query=55.476224,8.4606976',
             ),
           ),
         ]);
       },
     );
 
-    test('hybrid meeting offers directions and the virtual link', () {
+    test('a hybrid meeting has the virtual link as venue', () {
       final meeting = aMeeting(formats: ['HY'], virtualLink: aVirtualLink());
+
       expect(
         meeting.venue,
         Hybrid(link: Uri.parse('https://zoom.example/j/1')),
       );
+    });
+
+    test('hybrid meeting offers directions and the virtual link', () {
+      final meeting = aMeeting(formats: ['HY'], virtualLink: aVirtualLink());
+
       expect(meeting.actions.map((action) => action.runtimeType), [
         OpenDirections,
         JoinVirtualMeeting,
       ]);
+    });
+
+    test('a virtual meeting with a phone number is virtual', () {
+      final meeting = aMeeting(
+        virtualLink: aVirtualLink(),
+        dialIn: const DialInNumber(number: PhoneNumber('+45 12 34')),
+      );
+
+      expect(meeting.venue, isA<Virtual>());
     });
 
     test(
@@ -138,7 +180,7 @@ void main() {
           virtualLink: aVirtualLink(),
           dialIn: const DialInNumber(number: PhoneNumber('+45 12 34')),
         );
-        expect(meeting.venue, isA<Virtual>());
+
         expect(meeting.actions, [
           JoinVirtualMeeting(uri: Uri.parse('https://zoom.example/j/1')),
           CallDialIn(
@@ -152,6 +194,7 @@ void main() {
       final meeting = aMeeting(
         dialIn: const DialInNumber(number: PhoneNumber('+45 12 34')),
       );
+
       expect(meeting.actions.single, isA<OpenDirections>());
     });
 
@@ -165,7 +208,7 @@ void main() {
   });
 
   group('Transit lines', () {
-    test('the BMLT prefixes are stripped case-insensitively everywhere', () {
+    test('the bus prefix is stripped', () {
       expect(
         TransitLine.fromWire(
           kind: TransitKind.bus,
@@ -173,6 +216,9 @@ void main() {
         ).lines,
         '2A, 5C',
       );
+    });
+
+    test('prefixes are stripped case-insensitively everywhere', () {
       expect(
         TransitLine.fromWire(
           kind: TransitKind.train,
@@ -180,6 +226,9 @@ void main() {
         ).lines,
         'S  E',
       );
+    });
+
+    test('text without the BMLT separator is kept', () {
       expect(
         TransitLine.fromWire(kind: TransitKind.bus, text: 'Bus Lines 1').lines,
         'Bus Lines 1',
@@ -187,3 +236,10 @@ void main() {
     });
   });
 }
+
+const GeoPoint _point = GeoPoint(
+  latitude: Latitude(1),
+  longitude: Longitude(2),
+);
+
+const Mapped _mapped = Mapped(point: _point);

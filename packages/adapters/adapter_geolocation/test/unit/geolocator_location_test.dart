@@ -8,246 +8,275 @@ import 'package:na_kernel/na_kernel.dart';
 import 'package:na_ports/na_ports.dart';
 import 'package:riverpod/riverpod.dart';
 
-sealed class PositionAnswer {
-  const PositionAnswer();
-}
-
-final class AnswerPosition extends PositionAnswer {
-  const AnswerPosition({required this.position});
-
-  final Position position;
-}
-
-final class AnswerError extends PositionAnswer {
-  const AnswerError({required this.error});
-
-  final Exception error;
-}
-
-enum LocationServices { enabled, disabled }
-
-extension type const AccuracyMetres(double value) {}
-
-final class GeolocatorPlatformMimic extends GeolocatorPlatform {
-  GeolocatorPlatformMimic({
-    this.permission = LocationPermission.whileInUse,
-    this.promptAnswer = LocationPermission.whileInUse,
-    this.services = LocationServices.enabled,
-    this.answer = const AnswerError(error: PositionUpdateException('no fix')),
-  });
-
-  LocationPermission permission;
-  LocationPermission promptAnswer;
-  LocationServices services;
-  PositionAnswer answer;
-  Exception? permissionError;
-  final List<LocationSettings?> positionRequests = [];
-
-  @override
-  Future<LocationPermission> checkPermission() async =>
-      switch (permissionError) {
-        final Exception error => throw error,
-        null => permission,
-      };
-
-  @override
-  Future<LocationPermission> requestPermission() async =>
-      switch (permissionError) {
-        final Exception error => throw error,
-        null => permission = promptAnswer,
-      };
-
-  @override
-  Future<bool> isLocationServiceEnabled() async => switch (services) {
-    LocationServices.enabled => true,
-    LocationServices.disabled => false,
-  };
-
-  @override
-  Future<Position> getCurrentPosition({
-    LocationSettings? locationSettings,
-  }) async {
-    positionRequests.add(locationSettings);
-    return switch (answer) {
-      AnswerPosition(:final position) => position,
-      AnswerError(:final error) => throw error,
-    };
-  }
-}
-
-Position aPosition({
-  Latitude latitude = const Latitude(56.15),
-  Longitude longitude = const Longitude(10.2),
-  AccuracyMetres accuracy = const AccuracyMetres(15),
-}) => Position(
-  latitude: latitude.value,
-  longitude: longitude.value,
-  timestamp: DateTime.utc(2026, 10, 7),
-  accuracy: accuracy.value,
-  altitude: 0,
-  altitudeAccuracy: 0,
-  heading: 0,
-  headingAccuracy: 0,
-  speed: 0,
-  speedAccuracy: 0,
-);
-
-const GeoPoint aarhus = GeoPoint(
-  latitude: Latitude(56.15),
-  longitude: Longitude(10.2),
-);
+import '../support/geolocator_platform_mimic.dart';
 
 void main() {
   group('access', () {
-    final cases = <LocationPermission, LocationAccess>{
-      LocationPermission.whileInUse: LocationAccess.granted,
-      LocationPermission.always: LocationAccess.granted,
-      LocationPermission.denied: LocationAccess.askable,
-      LocationPermission.unableToDetermine: LocationAccess.askable,
-      LocationPermission.deniedForever: LocationAccess.refused,
-    };
-    for (final MapEntry(key: permission, value: access) in cases.entries) {
-      test('$permission reads as $access', () async {
-        final location = GeolocatorLocation(
-          platform: GeolocatorPlatformMimic(permission: permission),
-        );
-        expect(await location.access(), access);
-      });
-    }
+    test('while in use permission reads as granted', () async {
+      final fixture = _Fixture(permission: LocationPermission.whileInUse);
+
+      final access = await fixture.location.access();
+
+      expect(access, LocationAccess.granted);
+    });
+
+    test('always permission reads as granted', () async {
+      final fixture = _Fixture(permission: LocationPermission.always);
+
+      final access = await fixture.location.access();
+
+      expect(access, LocationAccess.granted);
+    });
+
+    test('denied permission reads as askable', () async {
+      final fixture = _Fixture(permission: LocationPermission.denied);
+
+      final access = await fixture.location.access();
+
+      expect(access, LocationAccess.askable);
+    });
+
+    test('undeterminable permission reads as askable', () async {
+      final fixture = _Fixture(
+        permission: LocationPermission.unableToDetermine,
+      );
+
+      final access = await fixture.location.access();
+
+      expect(access, LocationAccess.askable);
+    });
+
+    test('permanently denied permission reads as refused', () async {
+      final fixture = _Fixture(permission: LocationPermission.deniedForever);
+
+      final access = await fixture.location.access();
+
+      expect(access, LocationAccess.refused);
+    });
 
     test('a failing permission check reads as askable', () async {
-      final platform = GeolocatorPlatformMimic()
-        ..permissionError = const PermissionDefinitionsNotFoundException(
-          'no manifest entry',
-        );
-      expect(
-        await GeolocatorLocation(platform: platform).access(),
-        LocationAccess.askable,
+      final fixture = _Fixture(
+        permissionCheck: const PermissionFails(
+          error: PermissionDefinitionsNotFoundException('no manifest entry'),
+        ),
       );
+
+      expect(await fixture.location.access(), LocationAccess.askable);
     });
   });
 
   group('requestAccess', () {
-    final cases = <LocationPermission, LocationAccess>{
-      LocationPermission.whileInUse: LocationAccess.granted,
-      LocationPermission.always: LocationAccess.granted,
-      LocationPermission.denied: LocationAccess.refused,
-      LocationPermission.deniedForever: LocationAccess.refused,
-      LocationPermission.unableToDetermine: LocationAccess.refused,
-    };
-    for (final MapEntry(key: answer, value: access) in cases.entries) {
-      test('answering $answer reads as $access', () async {
-        final location = GeolocatorLocation(
-          platform: GeolocatorPlatformMimic(
-            permission: LocationPermission.denied,
-            promptAnswer: answer,
-          ),
-        );
-        expect(await location.requestAccess(), access);
-      });
-    }
+    test('answering while in use reads as granted', () async {
+      final fixture = _Fixture(
+        permission: LocationPermission.denied,
+        promptAnswer: LocationPermission.whileInUse,
+      );
+
+      final access = await fixture.location.requestAccess();
+
+      expect(access, LocationAccess.granted);
+    });
+
+    test('answering always reads as granted', () async {
+      final fixture = _Fixture(
+        permission: LocationPermission.denied,
+        promptAnswer: LocationPermission.always,
+      );
+
+      final access = await fixture.location.requestAccess();
+
+      expect(access, LocationAccess.granted);
+    });
+
+    test('answering denied reads as refused', () async {
+      final fixture = _Fixture(
+        permission: LocationPermission.denied,
+        promptAnswer: LocationPermission.denied,
+      );
+
+      final access = await fixture.location.requestAccess();
+
+      expect(access, LocationAccess.refused);
+    });
+
+    test('answering permanently denied reads as refused', () async {
+      final fixture = _Fixture(
+        permission: LocationPermission.denied,
+        promptAnswer: LocationPermission.deniedForever,
+      );
+
+      final access = await fixture.location.requestAccess();
+
+      expect(access, LocationAccess.refused);
+    });
+
+    test('answering undeterminable reads as refused', () async {
+      final fixture = _Fixture(
+        permission: LocationPermission.denied,
+        promptAnswer: LocationPermission.unableToDetermine,
+      );
+
+      final access = await fixture.location.requestAccess();
+
+      expect(access, LocationAccess.refused);
+    });
 
     test('a failing request reads as refused', () async {
-      final platform = GeolocatorPlatformMimic()
-        ..permissionError = const PermissionRequestInProgressException('busy');
-      expect(
-        await GeolocatorLocation(platform: platform).requestAccess(),
-        LocationAccess.refused,
+      final fixture = _Fixture(
+        permissionCheck: const PermissionFails(
+          error: PermissionRequestInProgressException('busy'),
+        ),
       );
+
+      expect(await fixture.location.requestAccess(), LocationAccess.refused);
     });
   });
 
   group('currentPosition', () {
-    test('a position becomes a located fix at medium accuracy', () async {
-      final platform = GeolocatorPlatformMimic(
-        answer: AnswerPosition(position: aPosition()),
-      );
-      expect(
-        await GeolocatorLocation(platform: platform).currentPosition(),
-        const Located(point: aarhus),
-      );
-      expect(
-        platform.positionRequests.single?.accuracy,
-        LocationAccuracy.medium,
-      );
-      expect(platform.positionRequests.single?.timeLimit, isNull);
+    test('a position becomes a located fix', () async {
+      final fixture = _Fixture(answer: PositionAnswered.at());
+
+      final fix = await fixture.location.currentPosition();
+
+      expect(fix, const Located(point: _aarhus));
+    });
+
+    test('the position is asked at medium accuracy without a limit', () async {
+      final fixture = _Fixture(answer: PositionAnswered.at());
+
+      await fixture.location.currentPosition();
+
+      expect(fixture.positionRequests.single.accuracy, LocationAccuracy.medium);
+      expect(fixture.positionRequests.single.timeLimit, isNull);
     });
 
     test('Approximate location is accepted', () async {
-      final platform = GeolocatorPlatformMimic(
-        answer: AnswerPosition(
-          position: aPosition(
-            latitude: const Latitude(56.1),
-            longitude: const Longitude(10.3),
-            accuracy: const AccuracyMetres(3000),
-          ),
+      final fixture = _Fixture(
+        answer: PositionAnswered.at(
+          latitude: const Latitude(56.1),
+          longitude: const Longitude(10.3),
+          accuracy: const AccuracyMetres(3000),
         ),
       );
-      final location = GeolocatorLocation(platform: platform);
-      expect(await location.access(), LocationAccess.granted);
+
+      final access = await fixture.location.access();
+      final fix = await fixture.location.currentPosition();
+
+      expect(access, LocationAccess.granted);
       expect(
-        await location.currentPosition(),
+        fix,
         const Located(
           point: GeoPoint(latitude: Latitude(56.1), longitude: Longitude(10.3)),
         ),
       );
     });
 
+    test('disabled services read as services off', () async {
+      final fixture = _Fixture(services: LocationServicesState.disabled);
+
+      final fix = await fixture.location.currentPosition();
+
+      expect(fix, const ServicesOff());
+    });
+
     test('disabled services skip the position request', () async {
-      final platform = GeolocatorPlatformMimic(
-        services: LocationServices.disabled,
-      );
-      expect(
-        await GeolocatorLocation(platform: platform).currentPosition(),
-        const ServicesOff(),
-      );
-      expect(platform.positionRequests, isEmpty);
+      final fixture = _Fixture(services: LocationServicesState.disabled);
+
+      await fixture.location.currentPosition();
+
+      expect(fixture.positionRequests, isEmpty);
     });
 
     test('services switched off while locating read as services off', () async {
-      final platform = GeolocatorPlatformMimic(
-        answer: const AnswerError(error: LocationServiceDisabledException()),
+      final fixture = _Fixture(
+        answer: const PositionFailed(error: LocationServiceDisabledException()),
       );
-      expect(
-        await GeolocatorLocation(platform: platform).currentPosition(),
-        const ServicesOff(),
-      );
+
+      expect(await fixture.location.currentPosition(), const ServicesOff());
     });
 
     test('a permission error reads as access refused', () async {
-      final platform = GeolocatorPlatformMimic(
-        answer: const AnswerError(error: PermissionDeniedException('denied')),
+      final fixture = _Fixture(
+        answer: const PositionFailed(
+          error: PermissionDeniedException('denied'),
+        ),
       );
-      expect(
-        await GeolocatorLocation(platform: platform).currentPosition(),
-        const AccessRefused(),
-      );
+
+      expect(await fixture.location.currentPosition(), const AccessRefused());
     });
 
     test('any other error reads as no fix', () async {
-      final platform = GeolocatorPlatformMimic(
-        answer: const AnswerError(error: PositionUpdateException('lost')),
+      final fixture = _Fixture(
+        answer: const PositionFailed(error: PositionUpdateException('lost')),
       );
-      expect(
-        await GeolocatorLocation(platform: platform).currentPosition(),
-        const NoFix(),
-      );
+
+      expect(await fixture.location.currentPosition(), const NoFix());
     });
   });
 
-  test('the overrides bind the port to the adapter', () {
-    final platform = GeolocatorPlatformMimic();
+  group('geolocationOverrides', () {
+    test('the overrides bind the port to the adapter', () {
+      final fixture = _Fixture();
+
+      final container = fixture.overriddenContainer();
+
+      expect(
+        container.read(geolocationPortProvider),
+        isA<GeolocatorLocation>().having(
+          (location) => location.platform,
+          'platform',
+          same(fixture.platform),
+        ),
+      );
+    });
+  });
+}
+
+const GeoPoint _aarhus = GeoPoint(
+  latitude: Latitude(56.15),
+  longitude: Longitude(10.2),
+);
+
+final class _Fixture {
+  factory _Fixture({
+    LocationPermission permission = LocationPermission.whileInUse,
+    LocationPermission promptAnswer = LocationPermission.whileInUse,
+    LocationServicesState services = LocationServicesState.enabled,
+    PositionAnswer answer = const PositionFailed(
+      error: PositionUpdateException('no fix'),
+    ),
+    PermissionCheck permissionCheck = const PermissionWorks(),
+  }) {
+    final platform = GeolocatorPlatformMimic(
+      permission: permission,
+      promptAnswer: promptAnswer,
+      services: services,
+      answer: answer,
+      permissionCheck: permissionCheck,
+    );
+    return _Fixture._(
+      platform: platform,
+      location: GeolocatorLocation(platform: platform),
+    );
+  }
+
+  const _Fixture._({
+    required GeolocatorPlatformMimic platform,
+    required this.location,
+  }) : _platform = platform;
+
+  final GeolocatorPlatformMimic _platform;
+  final GeolocatorLocation location;
+
+  GeolocatorPlatform get platform => _platform;
+
+  List<LocationSettings> get positionRequests => _platform.positionRequests;
+
+  ProviderContainer overriddenContainer() {
     final container = ProviderContainer(
-      overrides: geolocationOverrides(platform: platform),
+      overrides: geolocationOverrides(platform: _platform),
     );
     addTearDown(container.dispose);
-    expect(
-      container.read(geolocationPortProvider),
-      isA<GeolocatorLocation>().having(
-        (location) => location.platform,
-        'platform',
-        same(platform),
-      ),
-    );
-  });
+    return container;
+  }
 }

@@ -11,15 +11,6 @@ import '../support/media.dart';
 import '../support/pump_app.dart';
 import '../support/speaks.dart';
 
-const SpeakSlug sigi = SpeakSlug('kokna-30-hovedspeak-sigi');
-const SpeakSlug anders = SpeakSlug('kokna-27-anders');
-const SpeakSlug ase = SpeakSlug('camp-2015-ase');
-const SpeakSlug mette = SpeakSlug('viborg-mette');
-const SpeakSlug peter = SpeakSlug('aalborg-peter');
-
-const String openingRowKey =
-    'speak-row-https://audio.test/speaks/KOKNA 30 2026 åbningsspeak.wav';
-
 void main() {
   group('Requirement: Feed', () {
     testWidgets('One feed failing still loads', (tester) async {
@@ -36,7 +27,9 @@ void main() {
             language: SpeakLanguage.english,
             reply: const WordPressError(status: HttpStatus(500)),
           );
-      await pumpSpeaksPage(tester: tester, wordpress: wordpress);
+
+      await _Fixture.openServing(tester: tester, wordpress: wordpress);
+
       expect(pageText('3 speaks'), findsOneWidget);
       expect(pageText('Could not load the speaks'), findsNothing);
     });
@@ -44,7 +37,9 @@ void main() {
     testWidgets('Both feeds failing is an error', (tester) async {
       final wordpress = WordPressMimic()
         ..serveBoth(reply: const WordPressError(status: HttpStatus(500)));
-      await pumpSpeaksPage(tester: tester, wordpress: wordpress);
+
+      await _Fixture.openServing(tester: tester, wordpress: wordpress);
+
       expect(pageText('Could not load the speaks'), findsOneWidget);
       expect(
         pageText('Check your internet connection and try again.'),
@@ -54,45 +49,38 @@ void main() {
     });
 
     testWidgets('Try again reloads', (tester) async {
-      final wordpress = WordPressMimic()
-        ..serveBoth(reply: const WordPressUnreachable());
-      await pumpSpeaksPage(tester: tester, wordpress: wordpress);
-      wordpress
-        ..serve(
-          language: SpeakLanguage.danish,
-          reply: SpeakGroups(groups: sampleDanishSpeaks),
-        )
-        ..serve(
-          language: SpeakLanguage.english,
-          reply: SpeakGroups(groups: sampleEnglishSpeaks),
-        );
-      await tester.tap(pageText('TRY AGAIN'));
-      await drain(tester);
-      await settle(tester);
+      final fixture = await _Fixture.openServing(
+        tester: tester,
+        wordpress: WordPressMimic()
+          ..serveBoth(reply: const WordPressUnreachable()),
+      );
+
+      await fixture.tryAgainWithSamplesServed();
+
       expect(pageText('12 speaks'), findsOneWidget);
     });
 
     testWidgets('Failed refresh keeps the list', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      page.wordpress.serveBoth(
-        reply: const WordPressError(status: HttpStatus(500)),
-      );
-      await dragList(tester, const Offset(0, 600));
-      expect(page.wordpress.requests, hasLength(4));
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.refreshFailing();
+
+      expect(fixture.requests, hasLength(4));
       expect(pageText('12 speaks'), findsOneWidget);
       expect(pageText('Could not load the speaks'), findsNothing);
     });
 
     testWidgets('requests carry the excerpt and Basic auth', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
+      final fixture = await _Fixture.open(tester: tester);
+
+      final requests = fixture.requests;
+
       expect(
-        page.wordpress.requests.map(
-          (request) => request.uri.queryParameters['excerpt[]'],
-        ),
+        requests.map((request) => request.uri.queryParameters['excerpt[]']),
         ['NA-SPEAKS-DK', 'NA-SPEAKS-EN'],
       );
       expect(
-        page.wordpress.requests.map((request) => request.authorisation),
+        requests.map((request) => request.authorisation),
         everyElement(Authorisation.accepted),
       );
     });
@@ -100,7 +88,7 @@ void main() {
 
   group('Requirement: Text folding', () {
     testWidgets('Folding Danish letters', (tester) async {
-      final page = await pumpSpeaksPage(
+      final fixture = await _Fixture.openServing(
         tester: tester,
         wordpress: feedOf(
           danish: [
@@ -117,19 +105,18 @@ void main() {
           ],
         ),
       );
-      await searchFor(
-        tester,
-        page.app,
-        const SearchInput('abnings-speak kobenhavn'),
-      );
+
+      await fixture.search(text: const SearchInput('abnings-speak kobenhavn'));
+
       expect(pageText('1 speaks'), findsOneWidget);
       expect(speakRow(const SpeakSlug('folded')), findsOneWidget);
     });
 
     testWidgets('Tidy strips stray punctuation', (tester) async {
-      await pumpSpeaksPage(tester: tester);
+      await _Fixture.open(tester: tester);
+
       expect(
-        inSpeakRow(mette, find.text('Vilborg trin 10-11-12 · 13-02-2022')),
+        inSpeakRow(_mette, find.text('Vilborg trin 10-11-12 · 13-02-2022')),
         findsOneWidget,
       );
     });
@@ -137,17 +124,20 @@ void main() {
 
   group('Requirement: Convention parsing', () {
     testWidgets('Convention with city', (tester) async {
-      await pumpSpeaksPage(tester: tester);
+      await _Fixture.open(tester: tester);
+
       expect(sectionHeader('KOKNA · København'), findsOneWidget);
     });
 
     testWidgets('Foreign speaks fold into the same convention', (
       tester,
     ) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      final kokna = listingIn(page.app).sections.singleWhere(
+      final fixture = await _Fixture.open(tester: tester);
+
+      final kokna = fixture.listing.sections.singleWhere(
         (section) => section.convention.key == const ConventionKey('kokna'),
       );
+
       expect(
         kokna.speaks.map((speak) => speak.language).toSet(),
         {SpeakLanguage.danish, SpeakLanguage.english},
@@ -156,34 +146,31 @@ void main() {
     });
 
     testWidgets('Shouty label is sentence-cased', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await tester.scrollUntilVisible(
-        sectionHeader('Blandede speak'),
-        300,
-        scrollable: find.descendant(
-          of: find.byType(SpeaksResults),
-          matching: find.byType(Scrollable),
-        ),
-      );
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.scrollTo(finder: sectionHeader('Blandede speak'));
+
       expect(sectionHeader('Blandede speak'), findsOneWidget);
-      expect(listingIn(page.app).sections, hasLength(5));
+      expect(fixture.listing.sections, hasLength(5));
     });
   });
 
   group('Requirement: Date parsing', () {
     testWidgets('Full date', (tester) async {
-      await pumpSpeaksPage(tester: tester);
+      await _Fixture.open(tester: tester);
+
       expect(
-        inSpeakRow(mette, find.textContaining('13-02-2022')),
+        inSpeakRow(_mette, find.textContaining('13-02-2022')),
         findsOneWidget,
       );
     });
 
     testWidgets('Year from the file name', (tester) async {
-      await pumpSpeaksPage(tester: tester);
+      await _Fixture.open(tester: tester);
+
       expect(
         find.descendant(
-          of: find.byKey(const Key(openingRowKey)),
+          of: find.byKey(_openingRow),
           matching: find.text('KOKNA 30 · 2026'),
         ),
         findsOneWidget,
@@ -191,10 +178,12 @@ void main() {
     });
 
     testWidgets('Unknown date', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      final viborg = listingIn(page.app).sections.singleWhere(
+      final fixture = await _Fixture.open(tester: tester);
+
+      final viborg = fixture.listing.sections.singleWhere(
         (section) => section.convention.label.text == 'Viborg online møder',
       );
+
       expect(viborg.speaks.last.date, const UnknownDate());
       expect(viborg.speaks.last.date.sortKey, const SpeakSortKey(0));
     });
@@ -202,19 +191,21 @@ void main() {
 
   group('Requirement: Kind detection and speaker', () {
     testWidgets('Name carries the kind', (tester) async {
-      await pumpSpeaksPage(tester: tester);
-      expect(inSpeakRow(sigi, find.text('Sigi')), findsOneWidget);
+      await _Fixture.open(tester: tester);
+
+      expect(inSpeakRow(_sigi, find.text('Sigi')), findsOneWidget);
       expect(
-        inSpeakRow(sigi, find.textContaining('Main speak')),
+        inSpeakRow(_sigi, find.textContaining('Main speak')),
         findsOneWidget,
       );
     });
 
     testWidgets('Kind from the file name only', (tester) async {
-      await pumpSpeaksPage(tester: tester);
+      await _Fixture.open(tester: tester);
+
       expect(
         find.descendant(
-          of: find.byKey(const Key(openingRowKey)),
+          of: find.byKey(_openingRow),
           matching: find.text('Opening speak'),
         ),
         findsOneWidget,
@@ -224,38 +215,42 @@ void main() {
 
   group('Requirement: Title, edition and meta lines', () {
     testWidgets('Meta with edition and year', (tester) async {
-      await pumpSpeaksPage(tester: tester);
+      await _Fixture.open(tester: tester);
+
       expect(
-        inSpeakRow(sigi, find.text('Main speak · KOKNA 30 · 2026')),
+        inSpeakRow(_sigi, find.text('Main speak · KOKNA 30 · 2026')),
         findsOneWidget,
       );
     });
 
     testWidgets('Edition shortened by convention label', (tester) async {
-      await pumpSpeaksPage(
+      await _Fixture.open(
         tester: tester,
-        storedValues: storedSpeakPoints([(ase, speakPointAt(slug: ase))]),
+        storedValues: storedSpeakPoints([(_ase, speakPointAt(slug: _ase))]),
       );
+
       expect(
         find.descendant(
-          of: continueRow(ase),
+          of: continueRow(_ase),
           matching: find.text('Konvent-camp Skanderborg · 2015'),
         ),
         findsOneWidget,
       );
-      expect(inSpeakRow(ase, find.text('2015')), findsOneWidget);
+      expect(inSpeakRow(_ase, find.text('2015')), findsOneWidget);
     });
   });
 
   group('Requirement: Deduplication and catalog', () {
     testWidgets('Duplicate URL kept once', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
+      final fixture = await _Fixture.open(tester: tester);
+
+      final sections = fixture.listing.sections;
+
       expect(pageText('12 speaks'), findsOneWidget);
-      final sections = listingIn(page.app).sections;
       expect(
         sections
             .expand((section) => section.speaks)
-            .where((speak) => speak.id == sigi.url.id),
+            .where((speak) => speak.id == _sigi.url.id),
         hasLength(1),
       );
       expect(
@@ -263,46 +258,52 @@ void main() {
             .singleWhere(
               (section) =>
                   section.convention.key ==
-                  const ConventionKey(
-                    'blandede speak',
-                  ),
+                  const ConventionKey('blandede speak'),
             )
             .speaks
             .map((speak) => speak.id),
-        [peter.url.id],
+        [_peter.url.id],
       );
     });
 
     testWidgets('Language words are searchable', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await searchFor(tester, page.app, const SearchInput('engelsk'));
-      expect(listedTitles(page.app), ['John', 'Sarah', 'Mike']);
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.search(text: const SearchInput('engelsk'));
+
+      expect(fixture.titles, ['John', 'Sarah', 'Mike']);
     });
 
     testWidgets('Kind words in both languages are searchable', (
       tester,
     ) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await searchFor(tester, page.app, const SearchInput('hovedspeak'));
-      expect(listedTitles(page.app), ['John', 'Sigi', 'Main speak']);
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.search(text: const SearchInput('hovedspeak'));
+
+      expect(fixture.titles, ['John', 'Sigi', 'Main speak']);
     });
   });
 
   group('Requirement: Search', () {
     testWidgets('All terms must match', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await searchFor(tester, page.app, const SearchInput('kokna 2026'));
-      expect(listedTitles(page.app), ['John', 'Opening speak', 'Sigi']);
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.search(text: const SearchInput('kokna 2026'));
+
+      expect(fixture.titles, ['John', 'Opening speak', 'Sigi']);
       expect(pageText('3 speaks'), findsOneWidget);
     });
   });
 
   group('Requirement: Filters and chips', () {
     testWidgets('Convention chip filters the list', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await tapVisible(tester, const Key('speak-convention-kokna'));
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.tap(key: const Key('speak-convention-kokna'));
+
       expect(
-        listingIn(page.app).sections.map((section) => section.convention.key),
+        fixture.listing.sections.map((section) => section.convention.key),
         [const ConventionKey('kokna')],
       );
       expect(
@@ -315,45 +316,40 @@ void main() {
     });
 
     testWidgets('Year options follow other filters', (tester) async {
-      await pumpSpeaksPage(tester: tester);
-      await openFilters(tester);
-      await tapVisible(tester, const Key('speak-language-en'));
-      final years = find.descendant(
-        of: find.byKey(const Key('speak-years')),
-        matching: find.byType(Text),
-      );
-      expect(
-        tester.widgetList<Text>(years).map((text) => text.data),
-        ['All', '2026', '2024', '2022'],
-      );
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.openFilterPanel();
+      await fixture.tap(key: const Key('speak-language-en'));
+
+      expect(fixture.yearOptions.map((text) => text.data), [
+        'All',
+        '2026',
+        '2024',
+        '2022',
+      ]);
     });
 
     testWidgets('Reset clears everything', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await searchFor(tester, page.app, const SearchInput('kokna'));
-      await openFilters(tester);
-      await tapVisible(tester, const Key('speak-language-da'));
-      await tapVisible(tester, const Key('speak-year-2026'));
-      await tapVisible(tester, const Key('speak-sort-name'));
-      await tapVisible(tester, const Key('speak-panel-reset'));
-      final filters = page.app.container.read(speakFiltersProvider);
-      expect(filters.selection, SpeakSelection.initial);
-      expect(filters.selection.sort, SpeakSort.newest);
-      expect(filters.typed, const SearchInput(''));
-      expect(
-        tester
-            .widget<EditableText>(inPage(find.byType(EditableText)))
-            .controller
-            .text,
-        '',
-      );
+      final fixture = await _Fixture.open(tester: tester);
+      await fixture.search(text: const SearchInput('kokna'));
+      await fixture.openFilterPanel();
+      await fixture.tap(key: const Key('speak-language-da'));
+      await fixture.tap(key: const Key('speak-year-2026'));
+      await fixture.tap(key: const Key('speak-sort-name'));
+
+      await fixture.tap(key: const Key('speak-panel-reset'));
+
+      expect(fixture.filters.selection, SpeakSelection.initial);
+      expect(fixture.filters.selection.sort, SpeakSort.newest);
+      expect(fixture.filters.typed, const SearchInput(''));
+      expect(fixture.searchFieldText, '');
       expect(pageText('12 speaks'), findsOneWidget);
     });
   });
 
   group('Requirement: Sorting and grouping', () {
     testWidgets('Newest first within a convention', (tester) async {
-      final page = await pumpSpeaksPage(
+      final fixture = await _Fixture.openServing(
         tester: tester,
         wordpress: feedOf(
           danish: [
@@ -380,17 +376,16 @@ void main() {
           ],
         ),
       );
-      expect(listedTitles(page.app), ['New', 'Old', 'Unknown']);
+
+      expect(fixture.titles, ['New', 'Old', 'Unknown']);
       expect(
-        listingIn(page.app).sections.single.speaks.map(
-          (speak) => speak.date.sortKey,
-        ),
+        fixture.shown.map((speak) => speak.date.sortKey),
         const [SpeakSortKey(20260000), SpeakSortKey(20250000), SpeakSortKey(0)],
       );
     });
 
     testWidgets('Name sort folds Danish letters', (tester) async {
-      final page = await pumpSpeaksPage(
+      final fixture = await _Fixture.openServing(
         tester: tester,
         wordpress: feedOf(
           danish: [
@@ -404,14 +399,18 @@ void main() {
           ],
         ),
       );
-      await openFilters(tester);
-      await tapVisible(tester, const Key('speak-sort-name'));
-      expect(listedTitles(page.app), ['Anders', 'Åse', 'Bo']);
+
+      await fixture.openFilterPanel();
+      await fixture.tap(key: const Key('speak-sort-name'));
+
+      expect(fixture.titles, ['Anders', 'Åse', 'Bo']);
     });
 
     testWidgets('Empty result state', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await searchFor(tester, page.app, const SearchInput('zzz'));
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.search(text: const SearchInput('zzz'));
+
       expect(pageText('No speaks found'), findsOneWidget);
       expect(
         pageText('Try another search word, or reset the filters.'),
@@ -423,38 +422,42 @@ void main() {
 
   group('Requirement: Paging', () {
     testWidgets('Second page', (tester) async {
-      final page = await pumpSpeaksPage(
+      final fixture = await _Fixture.openServing(
         tester: tester,
         wordpress: feedOf(danish: manySpeaks()),
       );
-      List<Speak> shown() => listingIn(page.app).sections.single.speaks;
-      expect(shown(), hasLength(40));
-      await dragList(tester, const Offset(0, -100));
-      expect(shown(), hasLength(80));
-      await dragList(tester, const Offset(0, -100));
-      expect(shown(), hasLength(80));
-      await dragList(tester, const Offset(0, -3500));
-      expect(shown(), hasLength(100));
-      expect(listingIn(page.app).more, MoreSpeaks.none);
+      expect(fixture.shown, hasLength(40));
+
+      await fixture.drag(by: const Offset(0, -100));
+      expect(fixture.shown, hasLength(80));
+
+      await fixture.drag(by: const Offset(0, -100));
+      expect(fixture.shown, hasLength(80));
+
+      await fixture.drag(by: const Offset(0, -3500));
+      expect(fixture.shown, hasLength(100));
+      expect(fixture.listing.more, MoreSpeaks.none);
     });
 
     testWidgets('a filter change starts again at the top', (tester) async {
-      final page = await pumpSpeaksPage(
+      final fixture = await _Fixture.openServing(
         tester: tester,
         wordpress: feedOf(danish: manySpeaks()),
       );
-      await dragList(tester, const Offset(0, -2500));
-      expect(speaksOffset(tester), greaterThan(0));
-      await searchFor(tester, page.app, const SearchInput('speaker'));
-      expect(listingIn(page.app).sections.single.speaks, hasLength(40));
-      expect(speaksOffset(tester), 0);
+      await fixture.drag(by: const Offset(0, -2500));
+      expect(fixture.offset, greaterThan(0));
+
+      await fixture.search(text: const SearchInput('speaker'));
+
+      expect(fixture.shown, hasLength(40));
+      expect(fixture.offset, 0);
       expect(pageText('100 speaks'), findsOneWidget);
     });
   });
 
   group('Requirement: Continue listening', () {
     testWidgets('Most recent first, capped at ten', (tester) async {
-      await pumpSpeaksPage(
+      final fixture = await _Fixture.openServing(
         tester: tester,
         wordpress: feedOf(danish: manySpeaks(count: const RowCount(12))),
         storedValues: storedSpeakPoints([
@@ -468,47 +471,41 @@ void main() {
             ),
         ]),
       );
-      expect(continueRow(const SpeakSlug('many-11')), findsOneWidget);
+
+      final newest = fixture.topOf(finder: continueRow(_many11));
+      final next = fixture.topOf(finder: continueRow(_many10));
+
+      expect(continueRow(_many11), findsOneWidget);
       expect(continueRow(const SpeakSlug('many-2')), findsOneWidget);
       expect(continueRow(const SpeakSlug('many-1')), findsNothing);
       expect(continueRow(const SpeakSlug('many-0')), findsNothing);
-      expect(
-        tester.getTopLeft(continueRow(const SpeakSlug('many-11'))).dy,
-        lessThan(tester.getTopLeft(continueRow(const SpeakSlug('many-10'))).dy),
-      );
+      expect(newest, lessThan(next));
     });
 
     testWidgets('Swipe forgets the speak', (tester) async {
-      final page = await pumpSpeaksPage(
+      final fixture = await _Fixture.open(
         tester: tester,
-        storedValues: storedSpeakPoints([(anders, speakPointAt(slug: anders))]),
+        storedValues: storedSpeakPoints([
+          (_anders, speakPointAt(slug: _anders)),
+        ]),
       );
-      await tester.drag(continueRow(anders), const Offset(-250, 0));
-      await tester.pumpAndSettle();
-      await tester.tap(pageText('Remove from list'));
-      await drain(tester);
-      await settle(tester);
-      expect(continueRow(anders), findsNothing);
-      expect(
-        storedPoint(
-          page.app,
-          kind: PlaylistKind.speak,
-          id: anders.url.id,
-        ),
-        const NotStarted(),
-      );
-      expect(storedIndex(page.app, kind: PlaylistKind.speak).points, isEmpty);
+
+      await fixture.forget(slug: _anders);
+
+      expect(continueRow(_anders), findsNothing);
+      expect(fixture.resumePointOf(slug: _anders), const NotStarted());
+      expect(fixture.resumeIndex.points, isEmpty);
     });
   });
 
   group('Requirement: Rows and playback', () {
     testWidgets('Tap plays the speak', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await tester.tap(speakRow(sigi));
-      await drain(tester);
-      await settle(tester);
-      final active = activeOf(page.app);
-      expect(active.playlist.id, sigi.url.id);
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.tapRow(slug: _sigi);
+
+      final active = fixture.active;
+      expect(active.playlist.id, _sigi.url.id);
       expect(active.playlist.kind, PlaylistKind.speak);
       expect(active.playlist.title, const PlaylistTitle('KOKNA - København'));
       expect(active.playlist.cover, speakCover);
@@ -520,21 +517,19 @@ void main() {
     });
 
     testWidgets('Tapping the active row pauses', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      await tester.tap(speakRow(sigi));
-      await drain(tester);
-      await settle(tester);
-      expect(activeOf(page.app).status, ActiveStatus.playing);
+      final fixture = await _Fixture.open(tester: tester);
+
+      await fixture.tapRow(slug: _sigi);
+      expect(fixture.active.status, ActiveStatus.playing);
       expect(
-        inSpeakRow(sigi, find.byKey(const Key('speak-icon-pause'))),
+        inSpeakRow(_sigi, find.byKey(const Key('speak-icon-pause'))),
         findsOneWidget,
       );
-      await tester.tap(speakRow(sigi));
-      await drain(tester);
-      await settle(tester);
-      expect(activeOf(page.app).status, ActiveStatus.paused);
+
+      await fixture.tapRow(slug: _sigi);
+      expect(fixture.active.status, ActiveStatus.paused);
       expect(
-        inSpeakRow(sigi, find.byKey(const Key('speak-icon-play'))),
+        inSpeakRow(_sigi, find.byKey(const Key('speak-icon-play'))),
         findsOneWidget,
       );
     });
@@ -542,64 +537,246 @@ void main() {
     testWidgets('A speak shows its length and can be scrubbed', (
       tester,
     ) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      page.app.engine.reportedLength = const KnownLength(
-        duration: Duration(minutes: 10),
+      final fixture = await _Fixture.open(
+        tester: tester,
+        length: _Length.tenMinutes,
       );
-      await tester.tap(speakRow(sigi));
-      await drain(tester);
-      await settle(tester);
+
+      await fixture.tapRow(slug: _sigi);
       expect(dockedText(tester, const Key('na-scrubber-length')), '10:00');
-      final track = tester.getRect(find.byKey(const Key('na-scrubber-track')));
-      final gesture = await tester.startGesture(
-        Offset(track.left + 8, track.center.dy),
-      );
-      await gesture.moveTo(
-        Offset(track.left + 8 + (track.width - 16) / 2, track.center.dy),
-      );
-      await gesture.up();
-      await drain(tester);
-      await settle(tester);
-      expect(page.app.engine.seeks, [const Duration(minutes: 5)]);
-      expect(activeOf(page.app).position, const Duration(minutes: 5));
+
+      await fixture.scrubToMiddle();
+      expect(fixture.seeks, [const Duration(minutes: 5)]);
+      expect(fixture.active.position, const Duration(minutes: 5));
       expect(
-        storedPosition(page.app, kind: PlaylistKind.speak, id: sigi.url.id),
+        fixture.storedPositionOf(slug: _sigi),
         const Duration(minutes: 5),
       );
     });
 
     testWidgets('Active row shows live progress', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      page.app.engine.reportedLength = const KnownLength(
-        duration: Duration(minutes: 10),
+      final fixture = await _Fixture.open(
+        tester: tester,
+        length: _Length.tenMinutes,
       );
-      await tester.tap(speakRow(sigi));
-      await drain(tester);
-      await advance(page.app, tester, const Duration(minutes: 2));
-      await settle(tester);
+
+      await fixture.listen(slug: _sigi, during: const Duration(minutes: 2));
+
       expect(
-        inSpeakRow(sigi, find.text('Now playing · 2:00 / 10:00')),
+        inSpeakRow(_sigi, find.text('Now playing · 2:00 / 10:00')),
         findsOneWidget,
       );
     });
 
     testWidgets('Progress refreshes when the player closes', (tester) async {
-      final page = await pumpSpeaksPage(tester: tester);
-      page.app.engine.reportedLength = const KnownLength(
-        duration: Duration(minutes: 10),
+      final fixture = await _Fixture.open(
+        tester: tester,
+        length: _Length.tenMinutes,
       );
-      await tester.tap(speakRow(sigi));
-      await drain(tester);
-      await advance(page.app, tester, const Duration(minutes: 4, seconds: 10));
-      await tester.tap(find.byKey(const Key('player-close')));
-      await drain(tester);
-      await settle(tester);
-      expect(playerOf(page.app), const PlayerIdle());
+
+      await fixture.listenThenClose(
+        slug: _sigi,
+        during: const Duration(minutes: 4, seconds: 10),
+      );
+
+      expect(fixture.player, const PlayerIdle());
       expect(
-        inSpeakRow(sigi, find.text('Continue from 4:10 · 5:50 left')),
+        inSpeakRow(_sigi, find.text('Continue from 4:10 · 5:50 left')),
         findsOneWidget,
       );
-      expect(continueRow(sigi), findsOneWidget);
+      expect(continueRow(_sigi), findsOneWidget);
     });
   });
+}
+
+const SpeakSlug _sigi = SpeakSlug('kokna-30-hovedspeak-sigi');
+const SpeakSlug _anders = SpeakSlug('kokna-27-anders');
+const SpeakSlug _ase = SpeakSlug('camp-2015-ase');
+const SpeakSlug _mette = SpeakSlug('viborg-mette');
+const SpeakSlug _peter = SpeakSlug('aalborg-peter');
+const SpeakSlug _many10 = SpeakSlug('many-10');
+const SpeakSlug _many11 = SpeakSlug('many-11');
+
+const Key _openingRow = Key(
+  'speak-row-https://audio.test/speaks/KOKNA 30 2026 åbningsspeak.wav',
+);
+
+enum _Length { reported, tenMinutes }
+
+final class _Fixture {
+  const _Fixture._({
+    required WidgetTester tester,
+    required AppHarness app,
+    required WordPressMimic wordpress,
+  }) : _tester = tester,
+       _app = app,
+       _wordpress = wordpress;
+
+  final WidgetTester _tester;
+  final AppHarness _app;
+  final WordPressMimic _wordpress;
+
+  static Future<_Fixture> open({
+    required WidgetTester tester,
+    Map<String, String> storedValues = const {},
+    _Length length = _Length.reported,
+  }) => openServing(
+    tester: tester,
+    wordpress: WordPressMimic(),
+    storedValues: storedValues,
+    length: length,
+  );
+
+  static Future<_Fixture> openServing({
+    required WidgetTester tester,
+    required WordPressMimic wordpress,
+    Map<String, String> storedValues = const {},
+    _Length length = _Length.reported,
+  }) async {
+    final page = await pumpSpeaksPage(
+      tester: tester,
+      wordpress: wordpress,
+      storedValues: storedValues,
+    );
+    switch (length) {
+      case _Length.reported:
+        break;
+      case _Length.tenMinutes:
+        page.app.engine.reportedLength = const KnownLength(
+          duration: Duration(minutes: 10),
+        );
+    }
+    return _Fixture._(tester: tester, app: page.app, wordpress: wordpress);
+  }
+
+  static final Finder _results = find.descendant(
+    of: find.byType(SpeaksResults),
+    matching: find.byType(Scrollable),
+  );
+
+  List<WordPressRequest> get requests => _wordpress.requests;
+
+  SpeakListing get listing => listingIn(_app);
+
+  List<Speak> get shown => listing.sections.single.speaks;
+
+  List<String> get titles => listedTitles(_app);
+
+  SpeakFilters get filters => _app.container.read(speakFiltersProvider);
+
+  String get searchFieldText => _tester
+      .widget<EditableText>(inPage(find.byType(EditableText)))
+      .controller
+      .text;
+
+  Iterable<Text> get yearOptions => _tester.widgetList<Text>(
+    find.descendant(
+      of: find.byKey(const Key('speak-years')),
+      matching: find.byType(Text),
+    ),
+  );
+
+  double get offset => speaksOffset(_tester);
+
+  PlayerState get player => playerOf(_app);
+
+  PlayerActive get active => activeOf(_app);
+
+  List<Duration> get seeks => _app.engine.seeks;
+
+  ResumeIndex get resumeIndex => storedIndex(_app, kind: PlaylistKind.speak);
+
+  ResumeState resumePointOf({required SpeakSlug slug}) =>
+      storedPoint(_app, kind: PlaylistKind.speak, id: slug.url.id);
+
+  Duration storedPositionOf({required SpeakSlug slug}) =>
+      storedPosition(_app, kind: PlaylistKind.speak, id: slug.url.id);
+
+  double topOf({required Finder finder}) => _tester.getTopLeft(finder).dy;
+
+  Future<void> search({required SearchInput text}) =>
+      searchFor(_tester, _app, text);
+
+  Future<void> tap({required Key key}) => tapVisible(_tester, key);
+
+  Future<void> openFilterPanel() => openFilters(_tester);
+
+  Future<void> drag({required Offset by}) => dragList(_tester, by);
+
+  Future<void> scrollTo({required Finder finder}) =>
+      _tester.scrollUntilVisible(finder, 300, scrollable: _results);
+
+  Future<void> tryAgainWithSamplesServed() async {
+    _wordpress
+      ..serve(
+        language: SpeakLanguage.danish,
+        reply: SpeakGroups(groups: sampleDanishSpeaks),
+      )
+      ..serve(
+        language: SpeakLanguage.english,
+        reply: SpeakGroups(groups: sampleEnglishSpeaks),
+      );
+    await _tester.tap(pageText('TRY AGAIN'));
+    await _settle();
+  }
+
+  Future<void> refreshFailing() async {
+    _wordpress.serveBoth(reply: const WordPressError(status: HttpStatus(500)));
+    await drag(by: const Offset(0, 600));
+  }
+
+  Future<void> forget({required SpeakSlug slug}) async {
+    await _tester.drag(continueRow(slug), const Offset(-250, 0));
+    await _tester.pumpAndSettle();
+    await _tester.tap(pageText('Remove from list'));
+    await _settle();
+  }
+
+  Future<void> tapRow({required SpeakSlug slug}) async {
+    await _tester.tap(speakRow(slug));
+    await _settle();
+  }
+
+  Future<void> listen({
+    required SpeakSlug slug,
+    required Duration during,
+  }) async {
+    await _startListening(slug: slug, during: during);
+    await settle(_tester);
+  }
+
+  Future<void> listenThenClose({
+    required SpeakSlug slug,
+    required Duration during,
+  }) async {
+    await _startListening(slug: slug, during: during);
+    await _tester.tap(find.byKey(const Key('player-close')));
+    await _settle();
+  }
+
+  Future<void> scrubToMiddle() async {
+    final track = _tester.getRect(find.byKey(const Key('na-scrubber-track')));
+    final gesture = await _tester.startGesture(
+      Offset(track.left + 8, track.center.dy),
+    );
+    await gesture.moveTo(
+      Offset(track.left + 8 + (track.width - 16) / 2, track.center.dy),
+    );
+    await gesture.up();
+    await _settle();
+  }
+
+  Future<void> _startListening({
+    required SpeakSlug slug,
+    required Duration during,
+  }) async {
+    await _tester.tap(speakRow(slug));
+    await drain(_tester);
+    await advance(_app, _tester, during);
+  }
+
+  Future<void> _settle() async {
+    await drain(_tester);
+    await settle(_tester);
+  }
 }

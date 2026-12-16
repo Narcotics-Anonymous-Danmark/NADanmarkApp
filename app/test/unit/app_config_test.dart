@@ -15,109 +15,198 @@ import 'package:na_kernel/na_kernel.dart';
 import 'package:na_ports/na_ports.dart';
 
 void main() {
-  test('BMLT base URLs come from the defines', () {
-    final config = AppConfig.fromDefines(
-      denmark: ' https://denmark.test/json/ ',
-      tomato: 'https://tomato.test/json/',
-      naApi: 'https://wp.test',
-      basicAuth: 'user:secret',
-      mapsKey: '',
-    );
-    expect(config.bmlt.denmark.value, 'https://denmark.test/json/');
-    expect(config.bmlt.tomato.value, 'https://tomato.test/json/');
-  });
+  group('BMLT', () {
+    test('base URLs come from the defines', () {
+      final fixture = _Fixture(defines: _Defines.urls);
 
-  test('blank defines fall back to the spec defaults', () {
-    final config = AppConfig.fromDefines(
-      denmark: '',
-      tomato: '  ',
-      naApi: ' ',
-      basicAuth: '',
-      mapsKey: '',
-    );
-    expect(
-      config.bmlt.denmark.value,
-      'https://www.nadanmark.dk/main_server/client_interface/json/',
-    );
-    expect(
-      config.bmlt.tomato.value,
-      'https://tomato.bmltenabled.org/main_server/client_interface/json/',
-    );
-    expect(AppConfig.fromEnvironment().bmlt.denmark.value, isNotEmpty);
-    expect(config.wordpress.base.value, 'https://www.nadanmark.dk');
-    expect(config.wordpress.credentials, isA<NoCredentials>());
-  });
+      final bmlt = fixture.config.bmlt;
 
-  test('the WordPress base URL and credentials come from the defines', () {
-    final config = AppConfig.fromDefines(
-      denmark: '',
-      tomato: '',
-      naApi: ' https://wp.test ',
-      basicAuth: 'user:secret',
-      mapsKey: '',
-    );
-    expect(
-      config.wordpress.speaks(language: SpeakLanguage.danish),
-      'https://wp.test/wp-json/wp/v2/speaks?excerpt[]=NA-SPEAKS-DK',
-    );
-    expect(config.wordpress.credentials.headers, {
-      'Authorization': 'Basic dXNlcjpzZWNyZXQ=',
+      expect(bmlt.denmark.value, 'https://denmark.test/json/');
+      expect(bmlt.tomato.value, 'https://tomato.test/json/');
+    });
+
+    test('blank defines fall back to the spec defaults', () {
+      final fixture = _Fixture(defines: _Defines.blank);
+
+      final bmlt = fixture.config.bmlt;
+
+      expect(
+        bmlt.denmark.value,
+        'https://www.nadanmark.dk/main_server/client_interface/json/',
+      );
+      expect(
+        bmlt.tomato.value,
+        'https://tomato.bmltenabled.org/main_server/client_interface/json/',
+      );
+    });
+
+    test('the environment config has a Denmark server', () {
+      expect(AppConfig.fromEnvironment().bmlt.denmark.value, isNotEmpty);
     });
   });
 
-  test('the BMLT client gives up instead of hanging', () {
-    for (final dio in [bmltDio(), wordpressDio()]) {
-      expect(dio.options.connectTimeout, const Duration(seconds: 15));
-      expect(dio.options.receiveTimeout, const Duration(seconds: 30));
-    }
+  group('WordPress', () {
+    test('blank defines fall back to the spec base URL', () {
+      final fixture = _Fixture(defines: _Defines.blank);
+
+      final wordpress = fixture.config.wordpress;
+
+      expect(wordpress.base.value, 'https://www.nadanmark.dk');
+      expect(wordpress.credentials, isA<NoCredentials>());
+    });
+
+    test('the base URL comes from the defines', () {
+      final fixture = _Fixture(defines: _Defines.urls);
+
+      final speaks = fixture.config.wordpress.speaks(
+        language: SpeakLanguage.danish,
+      );
+
+      expect(
+        speaks,
+        'https://wp.test/wp-json/wp/v2/speaks?excerpt[]=NA-SPEAKS-DK',
+      );
+    });
+
+    test('the credentials come from the defines', () {
+      final fixture = _Fixture(defines: _Defines.urls);
+
+      final headers = fixture.config.wordpress.credentials.headers;
+
+      expect(headers, {'Authorization': 'Basic dXNlcjpzZWNyZXQ='});
+    });
+  });
+
+  group('HTTP clients', () {
+    test('the BMLT client gives up instead of hanging', () {
+      final options = bmltDio().options;
+
+      expect(options.connectTimeout, const Duration(seconds: 15));
+      expect(options.receiveTimeout, const Duration(seconds: 30));
+    });
+
+    test('the WordPress client gives up instead of hanging', () {
+      final options = wordpressDio().options;
+
+      expect(options.connectTimeout, const Duration(seconds: 15));
+      expect(options.receiveTimeout, const Duration(seconds: 30));
+    });
   });
 
   group('Maps key', () {
-    AppConfig withKey(String key) => AppConfig.fromDefines(
-      denmark: '',
-      tomato: '',
-      naApi: '',
-      basicAuth: '',
-      mapsKey: key,
-    );
-
     test('a blank key leaves the maps unconfigured', () {
-      expect(withKey('  ').maps, isA<MapsNotConfigured>());
+      final fixture = _Fixture(defines: _Defines.blankKey);
+
+      expect(fixture.config.maps, isA<MapsNotConfigured>());
     });
 
     test('a key configures Places on the Google web service', () {
-      final maps = withKey(' abc ').maps as MapsConfigured;
+      final fixture = _Fixture(defines: _Defines.paddedKey);
+
+      final maps = fixture.configuredMaps;
+
       expect(maps.places.key, const MapsApiKey('abc'));
       expect(maps.places.base, PlacesEndpoints.google);
     });
 
-    test('without a key the map is unavailable and Places stays unbound', () {
-      final container = ProviderContainer(
-        overrides: mapsOverrides(
-          maps: const MapsNotConfigured(),
-          dio: Dio(),
-          bundle: rootBundle,
-        ),
-      );
-      addTearDown(container.dispose);
+    test('without a key the map is unavailable', () {
+      final fixture = _Fixture(defines: _Defines.blankKey);
+
+      final container = fixture.mapsContainer();
+
       expect(container.read(mapAvailabilityProvider), isA<MapsUnavailable>());
+    });
+
+    test('without a key Places stays unbound', () {
+      final fixture = _Fixture(defines: _Defines.blankKey);
+
+      final container = fixture.mapsContainer();
+
       expect(
         () => container.read(placesPortProvider),
         throwsA(isA<ProviderException>()),
       );
     });
 
-    test('with a key the Google surface and Places are bound', () {
-      final container = ProviderContainer(
-        overrides: mapsOverrides(
-          maps: withKey('abc').maps,
-          dio: Dio(),
-          bundle: rootBundle,
-        ),
-      );
-      addTearDown(container.dispose);
+    test('with a key the Google surface is bound', () {
+      final fixture = _Fixture(defines: _Defines.key);
+
+      final container = fixture.mapsContainer();
+
       expect(container.read(mapAvailabilityProvider), isA<MapsAvailable>());
+    });
+
+    test('with a key Places is bound', () {
+      final fixture = _Fixture(defines: _Defines.key);
+
+      final container = fixture.mapsContainer();
+
       expect(container.read(placesPortProvider), isA<DioPlaces>());
     });
   });
+}
+
+enum _Defines { urls, blank, blankKey, paddedKey, key }
+
+final class _Fixture {
+  factory _Fixture({required _Defines defines}) => _Fixture._(
+    config: switch (defines) {
+      _Defines.urls => AppConfig.fromDefines(
+        denmark: ' https://denmark.test/json/ ',
+        tomato: 'https://tomato.test/json/',
+        naApi: ' https://wp.test ',
+        basicAuth: 'user:secret',
+        mapsKey: '',
+      ),
+      _Defines.blank => AppConfig.fromDefines(
+        denmark: '',
+        tomato: '  ',
+        naApi: ' ',
+        basicAuth: '',
+        mapsKey: '',
+      ),
+      _Defines.blankKey => AppConfig.fromDefines(
+        denmark: '',
+        tomato: '',
+        naApi: '',
+        basicAuth: '',
+        mapsKey: '  ',
+      ),
+      _Defines.paddedKey => AppConfig.fromDefines(
+        denmark: '',
+        tomato: '',
+        naApi: '',
+        basicAuth: '',
+        mapsKey: ' abc ',
+      ),
+      _Defines.key => AppConfig.fromDefines(
+        denmark: '',
+        tomato: '',
+        naApi: '',
+        basicAuth: '',
+        mapsKey: 'abc',
+      ),
+    },
+  );
+
+  const _Fixture._({required this.config});
+
+  final AppConfig config;
+
+  MapsConfigured get configuredMaps => switch (config.maps) {
+    final MapsConfigured configured => configured,
+    MapsNotConfigured() => throw StateError('maps not configured'),
+  };
+
+  ProviderContainer mapsContainer() {
+    final container = ProviderContainer(
+      overrides: mapsOverrides(
+        maps: config.maps,
+        dio: Dio(),
+        bundle: rootBundle,
+      ),
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
 }

@@ -13,53 +13,64 @@ import 'package:patrol/patrol.dart';
 import 'package:patrol_finders/patrol_finders.dart' show PatrolTester;
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
-
-const underPatrolRunner = bool.hasEnvironment('PATROL_APP_PACKAGE_NAME');
-const happyPathName =
-    'meetings: open a municipality, expand a day and read the formats';
-
-Future<void> happyPath(PatrolTester $) async {
-  final started = await $.tester.runAsync(() async {
-    final built = ProviderContainer(
-      overrides: [
-        ...await platformOverrides(),
-        ...networkOverrides(
-          bmlt: Dio()..httpClientAdapter = BmltServerMimic(),
-          wordpress: Dio()..httpClientAdapter = WordPressMimic(),
-        ),
-      ],
-    );
-    await AppStartup(container: built).run();
-    return built;
-  });
-  final container = switch (started) {
-    final ProviderContainer ready => ready,
-    null => fail('the app did not start'),
-  };
-  await $.pumpWidgetAndSettle(
-    UncontrolledProviderScope(
-      container: container,
-      child: NaDanmarkApp(router: createRouter(initialLocation: homePath)),
-    ),
-  );
-  await $(const Key('menu-button')).tap();
-  await $(const Key('menu-meetings')).tap();
-  await $(const Key('municipality-row-Varde'))
-      .scrollTo(view: $(NaPageFrame).$(Scrollable), step: 400, maxScrolls: 60)
-      .tap();
-  await $(const Key('meeting-section-sunday')).tap();
-  await $(const Key('meeting-card-115')).waitUntilVisible();
-  await $(const Key('meeting-formats-115')).tap();
-  await $(const Key('formats-popover')).waitUntilVisible();
-  await $(const Key('formats-popover-close')).tap();
-  await $(const Key('back-button')).tap();
-  await $(const Key('municipality-row-Varde')).waitUntilExists();
-}
+import 'support/patrol_scenario.dart';
 
 void main() {
-  if (underPatrolRunner) {
-    patrolTest(happyPathName, happyPath);
-  } else {
+  patrolScenario(
+    'meetings: open a municipality, expand a day and read the formats',
+    ($) async {
+      final app = await _Fixture.open(tester: $);
+
+      await app.openVarde();
+      await app.readTheSundayFormats();
+      await app.goBack();
+
+      await app.waitForVarde();
+    },
+  );
+}
+
+final class _Fixture {
+  const _Fixture._({required PatrolTester tester}) : _patrol = tester;
+
+  static const Key _varde = Key('municipality-row-Varde');
+
+  final PatrolTester _patrol;
+
+  static Future<_Fixture> open({required PatrolTester tester}) async {
+    switch (tester) {
+      case PatrolIntegrationTester():
+        break;
+      case PatrolTester():
+        _mockPlatform();
+    }
+    final started = await tester.tester.runAsync(() async {
+      final built = ProviderContainer(
+        overrides: [
+          ...await platformOverrides(),
+          ...networkOverrides(
+            bmlt: Dio()..httpClientAdapter = BmltServerMimic(),
+            wordpress: Dio()..httpClientAdapter = WordPressMimic(),
+          ),
+        ],
+      );
+      await AppStartup(container: built).run();
+      return built;
+    });
+    final container = switch (started) {
+      final ProviderContainer ready => ready,
+      null => fail('the app did not start'),
+    };
+    await tester.pumpWidgetAndSettle(
+      UncontrolledProviderScope(
+        container: container,
+        child: NaDanmarkApp(router: createRouter(initialLocation: homePath)),
+      ),
+    );
+    return _Fixture._(tester: tester);
+  }
+
+  static void _mockPlatform() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
@@ -69,6 +80,33 @@ void main() {
       buildNumber: '1120000001',
       buildSignature: '',
     );
-    patrolWidgetTest(happyPathName, happyPath);
+  }
+
+  Future<void> openVarde() async {
+    await _patrol(const Key('menu-button')).tap();
+    await _patrol(const Key('menu-meetings')).tap();
+    await _patrol(_varde)
+        .scrollTo(
+          view: _patrol(NaPageFrame).$(Scrollable),
+          step: 400,
+          maxScrolls: 60,
+        )
+        .tap();
+  }
+
+  Future<void> readTheSundayFormats() async {
+    await _patrol(const Key('meeting-section-sunday')).tap();
+    await _patrol(const Key('meeting-card-115')).waitUntilVisible();
+    await _patrol(const Key('meeting-formats-115')).tap();
+    await _patrol(const Key('formats-popover')).waitUntilVisible();
+    await _patrol(const Key('formats-popover-close')).tap();
+  }
+
+  Future<void> goBack() async {
+    await _patrol(const Key('back-button')).tap();
+  }
+
+  Future<void> waitForVarde() async {
+    await _patrol(_varde).waitUntilExists();
   }
 }

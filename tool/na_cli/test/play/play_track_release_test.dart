@@ -12,62 +12,119 @@ import '../support/builders.dart';
 import '../support/json_shapes.dart';
 
 void main() {
-  test('track body names the release, lists the code and status', () {
-    final json =
-        jsonDecode(
-              PlayTrackRelease(
-                version: anAppVersion(build: 3),
-                status: PlayReleaseStatus.completed,
-                notes: const NoNotes(),
-              ).render(),
-            )
-            as Map<String, Object?>;
-    final release = singleObjectIn(list: json['releases']);
-    expect(release['name'], '2.0.0 (3)');
-    expect(release['versionCodes'], ['1120000003']);
-    expect(release['status'], 'completed');
-    expect(release.containsKey('releaseNotes'), isFalse);
+  group('track body', () {
+    test('names the release', () {
+      expect(_completed['name'], '2.0.0 (3)');
+    });
+
+    test('lists the version code', () {
+      expect(_completed['versionCodes'], ['1120000003']);
+    });
+
+    test('carries the status', () {
+      expect(_completed['status'], 'completed');
+    });
+
+    test('has no release notes without notes', () {
+      expect(_completed.keys, isNot(contains('releaseNotes')));
+    });
   });
 
-  test('release notes are localised and truncated to 500 characters', () {
-    final json = PlayTrackRelease(
-      version: anAppVersion(),
-      status: PlayReleaseStatus.draft,
-      notes: LocalisedNotes(language: 'da-DK', text: 'x' * 600),
-    ).toJson();
-    final release = singleObjectIn(list: json['releases']);
-    final notes = singleObjectIn(list: release['releaseNotes']);
-    expect(notes['language'], 'da-DK');
-    expect(notes['text'], hasLength(500));
-    expect(release['status'], 'draft');
+  group('localised release notes', () {
+    test('carry the language', () {
+      expect(_draftNotes['language'], 'da-DK');
+    });
+
+    test('are truncated to 500 characters', () {
+      expect(_draftNotes['text'], hasLength(500));
+    });
+
+    test('keep the draft status', () {
+      expect(_draft['status'], 'draft');
+    });
   });
 
-  test('release notes are cut out between the markers', () {
-    const notes = ReleaseNotes();
-    expect(
-      notes.extract(
-        text:
-            'intro\n<!-- release-notes:start -->\nHello\n'
-            '<!-- release-notes:end -->\ntail',
-      ),
-      'Hello',
-    );
-    expect(notes.extract(text: '  whole text  '), 'whole text');
-    expect(notes.truncate(text: 'abcdef', maxLength: 3), 'abc');
+  group('release notes', () {
+    test('are cut out between the markers', () {
+      expect(
+        const ReleaseNotes().extract(
+          text:
+              'intro\n<!-- release-notes:start -->\nHello\n'
+              '<!-- release-notes:end -->\ntail',
+        ),
+        'Hello',
+      );
+    });
+
+    test('are the trimmed text without markers', () {
+      expect(
+        const ReleaseNotes().extract(text: '  whole text  '),
+        'whole text',
+      );
+    });
+
+    test('truncate to the maximum length', () {
+      expect(
+        const ReleaseNotes().truncate(text: 'abcdef', maxLength: 3),
+        'abc',
+      );
+    });
   });
 
-  test('service account accepts raw or base64 json', () {
-    final raw = aServiceAccountJson();
-    final parsed = ServiceAccount.parse(raw: raw) as ServiceAccountParsed;
-    expect(parsed.account.clientEmail, 'ci@project.iam.gserviceaccount.com');
-    expect(
-      ServiceAccount.parse(raw: base64Encode(utf8.encode(raw))),
-      isA<ServiceAccountParsed>(),
-    );
-    expect(ServiceAccount.parse(raw: '{}'), isA<ServiceAccountRejected>());
-    expect(
-      ServiceAccount.parse(raw: 'nonsense'),
-      isA<ServiceAccountRejected>(),
-    );
+  group('service account', () {
+    test('accepts raw json', () {
+      expect(
+        ServiceAccount.parse(raw: aServiceAccountJson()),
+        isA<ServiceAccountParsed>().having(
+          (final parsed) => parsed.account.clientEmail,
+          'client email',
+          'ci@project.iam.gserviceaccount.com',
+        ),
+      );
+    });
+
+    test('accepts base64 json', () {
+      expect(
+        ServiceAccount.parse(
+          raw: base64Encode(utf8.encode(aServiceAccountJson())),
+        ),
+        isA<ServiceAccountParsed>(),
+      );
+    });
+
+    test('rejects json without the account fields', () {
+      expect(ServiceAccount.parse(raw: '{}'), isA<ServiceAccountRejected>());
+    });
+
+    test('rejects nonsense', () {
+      expect(
+        ServiceAccount.parse(raw: 'nonsense'),
+        isA<ServiceAccountRejected>(),
+      );
+    });
   });
 }
+
+final Map<String, Object?> _completed = singleObjectIn(
+  list: objectIn(
+    value: jsonDecode(
+      PlayTrackRelease(
+        version: anAppVersion(build: 3),
+        status: PlayReleaseStatus.completed,
+        notes: const NoNotes(),
+      ).render(),
+    ),
+  )['releases'],
+);
+
+final Map<String, Object?> _draft = singleObjectIn(
+  list: PlayTrackRelease(
+    version: anAppVersion(),
+    status: PlayReleaseStatus.draft,
+    notes: LocalisedNotes(language: 'da-DK', text: 'x' * 600),
+  ).toJson()['releases'],
+);
+
+final Map<String, Object?> _draftNotes = singleObjectIn(
+  list: _draft['releaseNotes'],
+);

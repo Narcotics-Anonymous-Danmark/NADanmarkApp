@@ -10,33 +10,47 @@ import 'package:patrol/patrol.dart';
 import 'package:patrol_finders/patrol_finders.dart' show PatrolTester;
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
-
-const underPatrolRunner = bool.hasEnvironment('PATROL_APP_PACKAGE_NAME');
-const smokeTestName = 'the app launches and shows the home title';
-
-Future<void> smoke(PatrolTester $) async {
-  final started = await $.tester.runAsync(() async {
-    final built = ProviderContainer(overrides: await productionOverrides());
-    await AppStartup(container: built).run();
-    return built;
-  });
-  final container = switch (started) {
-    final ProviderContainer ready => ready,
-    null => fail('the app did not start'),
-  };
-  await $.pumpWidgetAndSettle(
-    UncontrolledProviderScope(
-      container: container,
-      child: NaDanmarkApp(router: createRouter(initialLocation: homePath)),
-    ),
-  );
-  await $(const Key('welcome-title')).waitUntilVisible();
-}
+import 'support/patrol_scenario.dart';
 
 void main() {
-  if (underPatrolRunner) {
-    patrolTest(smokeTestName, smoke);
-  } else {
+  patrolScenario('the app launches and shows the home title', ($) async {
+    final app = await _Fixture.open(tester: $);
+
+    await app.waitForWelcomeTitle();
+  });
+}
+
+final class _Fixture {
+  const _Fixture._({required PatrolTester tester}) : _patrol = tester;
+
+  final PatrolTester _patrol;
+
+  static Future<_Fixture> open({required PatrolTester tester}) async {
+    switch (tester) {
+      case PatrolIntegrationTester():
+        break;
+      case PatrolTester():
+        _mockPlatform();
+    }
+    final started = await tester.tester.runAsync(() async {
+      final built = ProviderContainer(overrides: await productionOverrides());
+      await AppStartup(container: built).run();
+      return built;
+    });
+    final container = switch (started) {
+      final ProviderContainer ready => ready,
+      null => fail('the app did not start'),
+    };
+    await tester.pumpWidgetAndSettle(
+      UncontrolledProviderScope(
+        container: container,
+        child: NaDanmarkApp(router: createRouter(initialLocation: homePath)),
+      ),
+    );
+    return _Fixture._(tester: tester);
+  }
+
+  static void _mockPlatform() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
@@ -46,6 +60,9 @@ void main() {
       buildNumber: '1120000001',
       buildSignature: '',
     );
-    patrolWidgetTest(smokeTestName, smoke);
+  }
+
+  Future<void> waitForWelcomeTitle() async {
+    await _patrol(const Key('welcome-title')).waitUntilVisible();
   }
 }

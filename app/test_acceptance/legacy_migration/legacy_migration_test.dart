@@ -14,167 +14,99 @@ import '../support/cleantime.dart';
 import '../support/meetings.dart';
 import '../support/pump_app.dart';
 
-const WireObject anna2020 = {
-  'name': 'Anna',
-  'cleandate': '2020-05-03T00:00:00.000+02:00',
-};
-const WireObject bo2019 = {
-  'name': 'Bo',
-  'cleandate': '2019-11-30T00:00:00.000+01:00',
-};
-
-Future<AppHarness> pumpMigratedProfiles({
-  required WidgetTester tester,
-  required List<WireObject> profiles,
-  Language language = Language.english,
-  WireObject active = const {'activeProfile': '0'},
-  RoutePath location = homePath,
-}) => pumpApp(
-  tester: tester,
-  initialLocation: location.value,
-  container: realJftContainer(
-    legacyStore: LegacyStoreFound(
-      dump: LegacyStoreDumpDto.fromJson({
-        'language': language.code,
-        'cleanDateProfiles': profiles,
-        ...active,
-      }),
-    ),
-  ),
-);
-
-const WireObject legacyBookPoint = {
-  'trackId': 'u4',
-  'trackIndex': 4,
-  'position': 120,
-  'duration': 600,
-  'updatedAt': '2026-05-01T10:00:00.000Z',
-};
-
 void main() {
   group('Requirement: Run once, before first render', () {
     testWidgets('Marker prevents a second run', (tester) async {
-      final app = await pumpApp(
+      final fixture = await _Fixture.open(
         tester: tester,
-        container: realJftContainer(
-          storedValues: {
-            'legacyMigration.completed': aStoredMigrationMarker(),
-          },
-          legacyStore: LegacyStoreFound(dump: aLegacyStoreDump()),
-        ),
+        storedValues: {'legacyMigration.completed': aStoredMigrationMarker()},
+        legacyStore: LegacyStoreFound(dump: aLegacyStoreDump()),
       );
-      addTearDown(app.dispose);
-      expect(app.container.legacyStore.reads, 0);
-      expect(app.storage.snapshot['language'], 'da');
+
+      expect(fixture.legacyReads, 0);
+      expect(fixture.stored['language'], 'da');
     });
 
     testWidgets('No legacy database', (tester) async {
-      final app = await pumpApp(tester: tester);
-      addTearDown(app.dispose);
-      expect(
-        app.storage.snapshot.containsKey('legacyMigration.completed'),
-        isTrue,
-      );
-      expect(app.storage.snapshot['language'], 'da');
-      expect(app.storage.snapshot['searchRange'], '15');
+      final fixture = await _Fixture.open(tester: tester);
+
+      expect(fixture.stored.containsKey('legacyMigration.completed'), isTrue);
+      expect(fixture.stored['language'], 'da');
+      expect(fixture.stored['searchRange'], '15');
     });
   });
 
   group('Requirement: Keys and translation rules', () {
     testWidgets('Valid settings are copied', (tester) async {
-      final app = await pumpApp(
+      final fixture = await _Fixture.openDump(
         tester: tester,
-        initialLocation: '/settings',
-        container: realJftContainer(
-          legacyStore: LegacyStoreFound(
-            dump: LegacyStoreDumpDto.fromJson(const {
-              'language': 'en',
-              'firstday': 'su',
-              'searchRange': 30,
-              'cleanTimeUnitSort': 'dmy',
-            }),
-          ),
-        ),
+        location: const RoutePath('/settings'),
+        dump: const {
+          'language': 'en',
+          'firstday': 'su',
+          'searchRange': 30,
+          'cleanTimeUnitSort': 'dmy',
+        },
       );
-      addTearDown(app.dispose);
-      expect(app.storage.snapshot['language'], 'en');
-      expect(app.storage.snapshot['firstday'], 'su');
-      expect(app.storage.snapshot['searchRange'], '30');
-      expect(app.storage.snapshot['cleanTimeUnitSort'], 'dmy');
+
+      expect(fixture.stored['language'], 'en');
+      expect(fixture.stored['firstday'], 'su');
+      expect(fixture.stored['searchRange'], '30');
+      expect(fixture.stored['cleanTimeUnitSort'], 'dmy');
       expect(pageText('Settings'), findsOneWidget);
       expect(pageText('Default search range = 30 km'), findsOneWidget);
     });
 
     testWidgets('Meeting formats cache is copied', (tester) async {
-      final bmlt = bmltServing(
-        meetings: [aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus')],
-      );
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.openMeetingsWithLegacyFormats(
         tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
-        time: TestTime.copenhagen(
-          startAt: Instant(DateTime.utc(2025, 9, 12, 12)),
-        ),
-        legacyStore: LegacyStoreFound(
-          dump: aLegacyDumpWithFormats(formats: [aBmltFormatDto()]),
-        ),
       );
-      addTearDown(app.dispose);
-      final cached = const FormatsCacheCodec().decode(
-        text: app.storage.snapshot['meetingFormatsCache'] ?? '',
-      );
-      final snapshot = (cached as Ok<FormatsSnapshot, DecodeFailure>).value;
+      final snapshot = fixture.cachedFormats;
       expect(snapshot.fetchedAt.epochMilliseconds, 1757500000000);
       expect(snapshot.rows.single.key, const FormatKey('ÅM'));
-      await toggleDay(tester, 'monday');
-      expect(bmlt.requestsTo(endpoint: BmltEndpoint.formatsDanish), isEmpty);
-      expect(bmlt.requestsTo(endpoint: BmltEndpoint.formatsEnglish), isEmpty);
+
+      await fixture.toggleMonday();
+
+      expect(fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish), isEmpty);
+      expect(
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsEnglish),
+        isEmpty,
+      );
     });
 
     testWidgets('Empty meeting formats cache is dropped', (tester) async {
-      final app = await pumpApp(
+      final fixture = await _Fixture.openDump(
         tester: tester,
-        container: realJftContainer(
-          legacyStore: LegacyStoreFound(
-            dump: LegacyStoreDumpDto.fromJson(const {
-              'meeting_formats_v1': {
-                'fetchedAt': 1757500000000,
-                'formats': <Object?>[],
-              },
-            }),
-          ),
-        ),
+        dump: const {
+          'meeting_formats_v1': {
+            'fetchedAt': 1757500000000,
+            'formats': <Object?>[],
+          },
+        },
       );
-      addTearDown(app.dispose);
-      expect(app.storage.snapshot.containsKey('meetingFormatsCache'), isFalse);
-      final marker = const MigrationMarkerCodec().decode(
-        text: app.storage.snapshot['legacyMigration.completed'] ?? '',
-      );
-      expect(
-        (marker as Ok<LegacyMigrationMarker, DecodeFailure>).value.skippedKeys,
-        const KeyCount(1),
-      );
+
+      expect(fixture.stored.containsKey('meetingFormatsCache'), isFalse);
+      expect(fixture.marker.skippedKeys, const KeyCount(1));
     });
 
     testWidgets('Cleantime profiles keep their calendar date', (tester) async {
-      final app = await pumpMigratedProfiles(
+      final fixture = await _Fixture.openProfiles(
         tester: tester,
-        profiles: [anna2020],
+        profiles: const [_anna2020],
       );
-      addTearDown(app.dispose);
-      expect(savedProfiles(app), [aCleantimeProfile()]);
+
+      expect(fixture.profiles, [aCleantimeProfile()]);
     });
 
     testWidgets('Picker-written clean date', (tester) async {
-      final app = await pumpMigratedProfiles(
+      final fixture = await _Fixture.openProfiles(
         tester: tester,
         profiles: const [
           {'name': 'Bo', 'cleandate': '2019-11-30T23:30:00.000Z'},
         ],
       );
-      addTearDown(app.dispose);
-      expect(savedProfiles(app), [
+
+      expect(fixture.profiles, [
         aCleantimeProfile(
           name: bo,
           cleanDate: const LocalDate(year: 2019, month: 11, day: 30),
@@ -183,29 +115,29 @@ void main() {
     });
 
     testWidgets('Unparseable entries are dropped', (tester) async {
-      final app = await pumpMigratedProfiles(
+      final fixture = await _Fixture.openProfiles(
         tester: tester,
         profiles: const [
-          anna2020,
+          _anna2020,
           {'name': 'X', 'cleandate': 'soon'},
           {'name': 'Y'},
         ],
       );
-      addTearDown(app.dispose);
-      expect(savedProfiles(app), [aCleantimeProfile()]);
+
+      expect(fixture.profiles, [aCleantimeProfile()]);
     });
 
     testWidgets('Unnamed profile keeps its date', (tester) async {
-      final app = await pumpMigratedProfiles(
+      final fixture = await _Fixture.openProfiles(
         tester: tester,
         language: Language.danish,
         profiles: const [
-          anna2020,
+          _anna2020,
           {'name': ' ', 'cleandate': '2021-01-02T00:00:00.000+01:00'},
         ],
       );
-      addTearDown(app.dispose);
-      expect(savedProfiles(app), [
+
+      expect(fixture.profiles, [
         aCleantimeProfile(),
         aCleantimeProfile(
           name: const ProfileName('Profil 2'),
@@ -215,80 +147,65 @@ void main() {
     });
 
     testWidgets('Active index is clamped', (tester) async {
-      final app = await pumpMigratedProfiles(
+      final fixture = await _Fixture.openProfiles(
         tester: tester,
-        profiles: const [anna2020, bo2019],
+        profiles: const [_anna2020, _bo2019],
         active: const {'activeProfile': '5'},
       );
-      addTearDown(app.dispose);
-      expect(savedActive(app), '1');
+
+      expect(fixture.activeProfile, '1');
     });
 
     testWidgets('Numeric active index', (tester) async {
-      final app = await pumpMigratedProfiles(
+      final fixture = await _Fixture.openProfiles(
         tester: tester,
-        profiles: const [anna2020, bo2019],
+        profiles: const [_anna2020, _bo2019],
         active: const {'activeProfile': 1},
       );
-      addTearDown(app.dispose);
-      expect(savedActive(app), '1');
+
+      expect(fixture.activeProfile, '1');
     });
 
     testWidgets('Imported profiles appear in the calculator', (tester) async {
-      final app = await pumpMigratedProfiles(
+      final fixture = await _Fixture.openProfiles(
         tester: tester,
-        profiles: const [anna2020, bo2019],
+        profiles: const [_anna2020, _bo2019],
         active: const {'activeProfile': '1'},
         location: cleantimePath,
       );
-      addTearDown(app.dispose);
-      expect(selectedProfileName(tester), 'Bo');
+      expect(fixture.selectedProfile, 'Bo');
       expect(find.text('30 Nov 2019'), findsOneWidget);
-      await openMenu(tester);
-      await tester.tap(inMenu(find.text('Home')));
-      await tester.pumpAndSettle();
+
+      await fixture.goHome();
+
       expect(find.byKey(const Key('home-cleantime-card-0')), findsOneWidget);
-      await tester.fling(find.byKey(homeCarousel), const Offset(-400, 0), 1000);
-      await tester.pumpAndSettle();
+
+      await fixture.swipeCarousel();
+
       expect(find.byKey(const Key('home-cleantime-card-1')), findsOneWidget);
     });
   });
 
   group('Requirement: Failure tolerance', () {
     testWidgets('One bad value does not block the rest', (tester) async {
-      final app = await pumpApp(
+      final fixture = await _Fixture.openDump(
         tester: tester,
-        container: realJftContainer(
-          legacyStore: LegacyStoreFound(
-            dump: LegacyStoreDumpDto.fromJson(const {
-              'cleanDateProfiles': 'oops',
-              'language': 'en',
-            }),
-          ),
-        ),
+        dump: const {'cleanDateProfiles': 'oops', 'language': 'en'},
       );
-      addTearDown(app.dispose);
-      expect(app.storage.snapshot['language'], 'en');
+
+      expect(fixture.stored['language'], 'en');
       expect(find.text('Narcotics Anonymous Denmark'), findsOneWidget);
-      expect(app.storage.snapshot.containsKey('cleantimeProfiles'), isFalse);
-      expect(
-        app.events.recordedOf<LegacyMigrationCompleted>().single.skippedKeys,
-        const KeyCount(1),
-      );
+      expect(fixture.stored.containsKey('cleantimeProfiles'), isFalse);
+      expect(fixture.completed.skippedKeys, const KeyCount(1));
     });
 
     testWidgets('Corrupt database', (tester) async {
-      final app = await pumpApp(
+      final fixture = await _Fixture.open(
         tester: tester,
-        container: realJftContainer(
-          legacyStore: const LegacyStoreUnreadable(detail: 'corrupt'),
-        ),
+        legacyStore: const LegacyStoreUnreadable(detail: 'corrupt'),
       );
-      addTearDown(app.dispose);
-      expect(
-        app.storage.snapshot.containsKey('legacyMigration.completed'),
-        isTrue,
-      );
+
+      expect(fixture.stored.containsKey('legacyMigration.completed'), isTrue);
       expect(find.text('Narcotics Anonymous Danmark'), findsOneWidget);
     });
   });
@@ -297,36 +214,30 @@ void main() {
     testWidgets('Translation is a pure function', (tester) async {
       const translator = LegacySettingsTranslator();
       final dump = aLegacyStoreDump();
+      final fixture = await _Fixture.open(tester: tester);
+
+      final rerun = await fixture.runMigrationAgain();
+
       expect(
         translator.translate(dump: dump),
         translator.translate(dump: dump),
       );
-      final app = await pumpApp(tester: tester);
-      addTearDown(app.dispose);
-      expect(
-        await app.container.read(legacyMigrationProvider).runIfNeeded(),
-        const MigrationAlreadyDone(),
-      );
+      expect(rerun, const MigrationAlreadyDone());
     });
   });
 
   group('Requirement: Observability', () {
     testWidgets('Event after import', (tester) async {
-      final app = await pumpApp(
+      final fixture = await _Fixture.open(
         tester: tester,
-        initialLocation: '/contact',
-        container: realJftContainer(
-          legacyStore: LegacyStoreFound(dump: aLegacyStoreDump()),
-        ),
+        location: const RoutePath('/contact'),
+        legacyStore: LegacyStoreFound(dump: aLegacyStoreDump()),
       );
-      addTearDown(app.dispose);
-      final event = app.events.recordedOf<LegacyMigrationCompleted>().single;
-      expect(event.importedKeys, 4);
-      expect(event.skippedKeys, 1);
-      await scrollPageTo(
-        tester,
-        find.byKey(const Key('contact-imported-settings')),
-      );
+      expect(fixture.completed.importedKeys, 4);
+      expect(fixture.completed.skippedKeys, 1);
+
+      await fixture.scrollTo(key: const Key('contact-imported-settings'));
+
       expect(
         find.text('Imported settings from the previous version'),
         findsOneWidget,
@@ -335,98 +246,222 @@ void main() {
   });
 
   group('Requirement: Resume point import', () {
-    const speak = 'https://x.dk/a.mp3';
-
-    Future<AppHarness> pumpResumeDump({
-      required WidgetTester tester,
-      required WireObject dump,
-      String location = '/home',
-    }) async {
-      final app = await pumpApp(
-        tester: tester,
-        initialLocation: location,
-        container: realJftContainer(
-          legacyStore: LegacyStoreFound(
-            dump: LegacyStoreDumpDto.fromJson(dump),
-          ),
-        ),
-      );
-      addTearDown(app.dispose);
-      return app;
-    }
-
-    ResumeIndex indexIn(AppHarness app, PlaylistKind kind) =>
-        const ResumeCodec().decodeIndex(
-          text: app.storage.snapshot[kind.indexKey.name] ?? '',
-          fallbackTime: app.time.now,
-        );
-
     testWidgets('Resume points and index', (tester) async {
-      final app = await pumpResumeDump(
+      final fixture = await _Fixture.openDump(
         tester: tester,
-        location: '/basic-text',
-        dump: {
+        location: const RoutePath('/basic-text'),
+        dump: const {
           'language': 'en',
-          'mediaResume.book.basic-text': legacyBookPoint,
-          'mediaResume.speak.$speak': {
-            'trackId': speak,
+          'mediaResume.book.basic-text': _legacyBookPoint,
+          'mediaResume.speak.$_speak': {
+            'trackId': _speak,
             'trackIndex': 0,
             'position': 250,
             'updatedAt': '2026-05-02T10:00:00.000Z',
           },
         },
       );
-      expect(
-        app.storage.snapshot.containsKey('mediaResume.book.basic-text'),
-        isTrue,
-      );
-      expect(
-        app.storage.snapshot.containsKey('mediaResume.speak.$speak'),
-        isTrue,
-      );
-      expect(indexIn(app, PlaylistKind.book).points.keys, [
+
+      expect(fixture.stored.containsKey('mediaResume.book.basic-text'), isTrue);
+      expect(fixture.stored.containsKey('mediaResume.speak.$_speak'), isTrue);
+      expect(fixture.indexOf(kind: PlaylistKind.book).points.keys, [
         const PlaylistId('basic-text'),
       ]);
-      expect(indexIn(app, PlaylistKind.speak).points.keys, [
-        const PlaylistId(speak),
+      expect(fixture.indexOf(kind: PlaylistKind.speak).points.keys, [
+        const PlaylistId(_speak),
       ]);
       expect(pageText('Continue listening'), findsOneWidget);
       expect(find.byKey(const Key('book-continue-4')), findsOneWidget);
     });
 
     testWidgets('Stale legacy index is not trusted', (tester) async {
-      final app = await pumpResumeDump(
+      final fixture = await _Fixture.openDump(
         tester: tester,
-        dump: {
-          'mediaResume.index.book': {'how-and-why': legacyBookPoint},
+        dump: const {
+          'mediaResume.index.book': {'how-and-why': _legacyBookPoint},
         },
       );
+
       expect(
-        app.storage.snapshot.keys.where((key) => key.contains('how-and-why')),
+        fixture.stored.keys.where((key) => key.contains('how-and-why')),
         isEmpty,
       );
-      expect(indexIn(app, PlaylistKind.book).points, isEmpty);
+      expect(fixture.indexOf(kind: PlaylistKind.book).points, isEmpty);
     });
 
     testWidgets('Malformed points are skipped', (tester) async {
-      final app = await pumpResumeDump(
+      final fixture = await _Fixture.openDump(
         tester: tester,
-        dump: {
+        dump: const {
           'language': 'en',
-          'mediaResume.book.how-and-why': {
-            'trackIndex': 'two',
-            'position': 5,
-          },
+          'mediaResume.book.how-and-why': {'trackIndex': 'two', 'position': 5},
         },
       );
+
       expect(
-        app.storage.snapshot.containsKey('mediaResume.book.how-and-why'),
+        fixture.stored.containsKey('mediaResume.book.how-and-why'),
         isFalse,
       );
-      expect(app.storage.snapshot['language'], 'en');
-      final event = app.events.recordedOf<LegacyMigrationCompleted>().single;
-      expect(event.importedKeys, const KeyCount(1));
-      expect(event.skippedKeys, const KeyCount(1));
+      expect(fixture.stored['language'], 'en');
+      expect(fixture.completed.importedKeys, const KeyCount(1));
+      expect(fixture.completed.skippedKeys, const KeyCount(1));
     });
   });
+}
+
+const WireObject _anna2020 = {
+  'name': 'Anna',
+  'cleandate': '2020-05-03T00:00:00.000+02:00',
+};
+
+const WireObject _bo2019 = {
+  'name': 'Bo',
+  'cleandate': '2019-11-30T00:00:00.000+01:00',
+};
+
+const WireObject _legacyBookPoint = {
+  'trackId': 'u4',
+  'trackIndex': 4,
+  'position': 120,
+  'duration': 600,
+  'updatedAt': '2026-05-01T10:00:00.000Z',
+};
+
+const String _speak = 'https://x.dk/a.mp3';
+
+final class _Fixture {
+  const _Fixture._({
+    required WidgetTester tester,
+    required AppHarness app,
+    required BmltServerMimic bmlt,
+  }) : _tester = tester,
+       _app = app,
+       _bmlt = bmlt;
+
+  final WidgetTester _tester;
+  final AppHarness _app;
+  final BmltServerMimic _bmlt;
+
+  static Future<_Fixture> open({
+    required WidgetTester tester,
+    RoutePath location = const RoutePath('/home'),
+    Map<String, String> storedValues = const {},
+    LegacyStoreRead legacyStore = const LegacyStoreAbsent(),
+  }) async {
+    final bmlt = BmltServerMimic();
+    final app = await pumpApp(
+      tester: tester,
+      initialLocation: location.value,
+      container: realJftContainer(
+        storedValues: storedValues,
+        legacyStore: legacyStore,
+        bmlt: bmlt,
+      ),
+    );
+    addTearDown(app.dispose);
+    return _Fixture._(tester: tester, app: app, bmlt: bmlt);
+  }
+
+  static Future<_Fixture> openDump({
+    required WidgetTester tester,
+    required WireObject dump,
+    RoutePath location = const RoutePath('/home'),
+  }) => open(
+    tester: tester,
+    location: location,
+    legacyStore: LegacyStoreFound(dump: LegacyStoreDumpDto.fromJson(dump)),
+  );
+
+  static Future<_Fixture> openProfiles({
+    required WidgetTester tester,
+    required List<WireObject> profiles,
+    Language language = Language.english,
+    WireObject active = const {'activeProfile': '0'},
+    RoutePath location = homePath,
+  }) => openDump(
+    tester: tester,
+    location: location,
+    dump: {
+      'language': language.code,
+      'cleanDateProfiles': profiles,
+      ...active,
+    },
+  );
+
+  static Future<_Fixture> openMeetingsWithLegacyFormats({
+    required WidgetTester tester,
+  }) async {
+    final bmlt = bmltServing(
+      meetings: [aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus')],
+    );
+    final app = await pumpMeetings(
+      tester: tester,
+      bmlt: bmlt,
+      location: municipalityPath('Aarhus'),
+      time: TestTime.copenhagen(
+        startAt: Instant(DateTime.utc(2025, 9, 12, 12)),
+      ),
+      legacyStore: LegacyStoreFound(
+        dump: aLegacyDumpWithFormats(formats: [aBmltFormatDto()]),
+      ),
+    );
+    addTearDown(app.dispose);
+    return _Fixture._(tester: tester, app: app, bmlt: bmlt);
+  }
+
+  Map<String, String> get stored => _app.storage.snapshot;
+
+  int get legacyReads => _app.container.legacyStore.reads;
+
+  List<CleantimeProfile> get profiles => savedProfiles(_app);
+
+  String get activeProfile => savedActive(_app);
+
+  String get selectedProfile => selectedProfileName(_tester);
+
+  LegacyMigrationCompleted get completed =>
+      _app.events.recordedOf<LegacyMigrationCompleted>().single;
+
+  FormatsSnapshot get cachedFormats => switch (const FormatsCacheCodec().decode(
+    text: stored['meetingFormatsCache'] ?? '',
+  )) {
+    Ok(:final value) => value,
+    Err(:final error) => throw StateError('$error'),
+  };
+
+  LegacyMigrationMarker get marker =>
+      switch (const MigrationMarkerCodec().decode(
+        text: stored['legacyMigration.completed'] ?? '',
+      )) {
+        Ok(:final value) => value,
+        Err(:final error) => throw StateError('$error'),
+      };
+
+  ResumeIndex indexOf({required PlaylistKind kind}) =>
+      const ResumeCodec().decodeIndex(
+        text: stored[kind.indexKey.name] ?? '',
+        fallbackTime: _app.time.now,
+      );
+
+  List<Uri> requestsTo({required BmltEndpoint endpoint}) =>
+      _bmlt.requestsTo(endpoint: endpoint);
+
+  Future<MigrationRun> runMigrationAgain() =>
+      _app.container.read(legacyMigrationProvider).runIfNeeded();
+
+  Future<void> toggleMonday() => toggleDay(_tester, Weekday.monday.name);
+
+  Future<void> goHome() async {
+    await openMenu(_tester);
+    await _tester.tap(inMenu(find.text('Home')));
+    await _tester.pumpAndSettle();
+  }
+
+  Future<void> swipeCarousel() async {
+    await _tester.fling(find.byKey(homeCarousel), const Offset(-400, 0), 1000);
+    await _tester.pumpAndSettle();
+  }
+
+  Future<void> scrollTo({required Key key}) =>
+      scrollPageTo(_tester, find.byKey(key));
 }

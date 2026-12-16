@@ -8,74 +8,94 @@ import 'package:na_app/composition/app_startup.dart';
 import 'package:na_app/composition/production_overrides.dart';
 import 'package:na_testing/na_testing.dart';
 import 'package:patrol/patrol.dart';
-import 'package:patrol_finders/patrol_finders.dart' show PatrolTester;
+import 'support/patrol_scenario.dart';
 
-const underPatrolRunner = bool.hasEnvironment('PATROL_APP_PACKAGE_NAME');
-const eventsName =
+void main() {
+  patrolDeviceScenario(
     'events: home shows the event cards, a card opens the events page, a row '
-    'opens the event in the in-app browser and back returns to the list';
-const EventSlug kokna = EventSlug('kokna-31');
+    'opens the event in the in-app browser and back returns to the list',
+    ($) async {
+      final app = await _Fixture.open(tester: $);
 
-Future<void> startApp(PatrolTester $) async {
-  final started = await $.tester.runAsync(() async {
-    final built = ProviderContainer(
-      overrides: [
-        ...await platformOverrides(),
-        ...networkOverrides(
-          bmlt: Dio()..httpClientAdapter = BmltServerMimic(),
-          wordpress: Dio()..httpClientAdapter = WordPressMimic(),
-        ),
-      ],
-    );
-    await AppStartup(container: built).run();
-    return built;
-  });
-  final container = switch (started) {
-    final ProviderContainer ready => ready,
-    null => fail('the app did not start'),
-  };
-  await $.pumpWidgetAndSettle(
-    UncontrolledProviderScope(
-      container: container,
-      child: NaDanmarkApp(router: createRouter(initialLocation: homePath)),
-    ),
+      await app.openFirstHomeEventCard();
+      await app.openEventInBrowser();
+      await app.leaveBrowser();
+
+      await app.expectEventsList();
+    },
   );
 }
 
-Future<void> events(PatrolIntegrationTester $) async {
-  await startApp($);
-  await $(const Key('home-event-card-0')).scrollTo();
-  await $(const Key('home-event-card-0')).tap();
-  final row = $(Key('event-row-${kokna.page}'));
-  await row.waitUntilVisible();
-  await row.tap(settlePolicy: SettlePolicy.noSettle);
-  await $.pump(const Duration(seconds: 3));
-  await leaveBrowser($);
-  await $.pumpAndSettle();
-  await row.waitUntilVisible();
-  if (!$(const Key('events-list')).exists) {
-    fail('the events list is not shown after returning from the browser');
-  }
-}
+final class _Fixture {
+  const _Fixture._({required PatrolIntegrationTester tester})
+    : _patrol = tester;
 
-const String chromePackage = 'com.android.chrome';
+  static const EventSlug _kokna = EventSlug('kokna-31');
+  static const String _chromePackage = 'com.android.chrome';
 
-Future<void> leaveBrowser(PatrolIntegrationTester $) async {
-  for (final _ in const ['first', 'second', 'third']) {
-    await $.native.pressBack();
-    await $.pump(const Duration(seconds: 2));
-    final browser = await $.native.getNativeViews(
-      Selector(pkg: chromePackage),
+  final PatrolIntegrationTester _patrol;
+
+  static Future<_Fixture> open({
+    required PatrolIntegrationTester tester,
+  }) async {
+    final started = await tester.tester.runAsync(() async {
+      final built = ProviderContainer(
+        overrides: [
+          ...await platformOverrides(),
+          ...networkOverrides(
+            bmlt: Dio()..httpClientAdapter = BmltServerMimic(),
+            wordpress: Dio()..httpClientAdapter = WordPressMimic(),
+          ),
+        ],
+      );
+      await AppStartup(container: built).run();
+      return built;
+    });
+    final container = switch (started) {
+      final ProviderContainer ready => ready,
+      null => fail('the app did not start'),
+    };
+    await tester.pumpWidgetAndSettle(
+      UncontrolledProviderScope(
+        container: container,
+        child: NaDanmarkApp(router: createRouter(initialLocation: homePath)),
+      ),
     );
-    if (browser.isEmpty) {
-      return;
-    }
+    return _Fixture._(tester: tester);
   }
-  fail('the in-app browser did not close');
-}
 
-void main() {
-  if (underPatrolRunner) {
-    patrolTest(eventsName, events);
+  PatrolFinder get _row => _patrol(Key('event-row-${_kokna.page}'));
+
+  Future<void> openFirstHomeEventCard() async {
+    await _patrol(const Key('home-event-card-0')).scrollTo();
+    await _patrol(const Key('home-event-card-0')).tap();
+    await _row.waitUntilVisible();
+  }
+
+  Future<void> openEventInBrowser() async {
+    await _row.tap(settlePolicy: SettlePolicy.noSettle);
+    await _patrol.pump(const Duration(seconds: 3));
+  }
+
+  Future<void> leaveBrowser() async {
+    for (final _ in const ['first', 'second', 'third']) {
+      await _patrol.native.pressBack();
+      await _patrol.pump(const Duration(seconds: 2));
+      final browser = await _patrol.native.getNativeViews(
+        Selector(pkg: _chromePackage),
+      );
+      if (browser.isEmpty) {
+        return;
+      }
+    }
+    fail('the in-app browser did not close');
+  }
+
+  Future<void> expectEventsList() async {
+    await _patrol.pumpAndSettle();
+    await _row.waitUntilVisible();
+    if (!_patrol(const Key('events-list')).exists) {
+      fail('the events list is not shown after returning from the browser');
+    }
   }
 }

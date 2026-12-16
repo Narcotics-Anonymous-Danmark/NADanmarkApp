@@ -13,11 +13,9 @@ import 'package:na_testing/na_testing.dart';
 
 void main() {
   group('BackRule', () {
-    const rule = BackRule();
-
     test('closes an open menu first', () {
       expect(
-        rule.resolve(
+        const BackRule().resolve(
           location: const RoutePath('/settings'),
           menu: NaDrawerVisibility.open,
         ),
@@ -27,7 +25,7 @@ void main() {
 
     test('book pages return to the audiobooks list', () {
       expect(
-        rule.resolve(
+        const BackRule().resolve(
           location: const RoutePath('/basic-text'),
           menu: NaDrawerVisibility.closed,
         ),
@@ -39,16 +37,19 @@ void main() {
       );
     });
 
-    test('other pages go home and home leaves the app', () {
+    test('other pages go home', () {
       expect(
-        rule.resolve(
+        const BackRule().resolve(
           location: const RoutePath('/settings'),
           menu: NaDrawerVisibility.closed,
         ),
         isA<GoHome>(),
       );
+    });
+
+    test('home leaves the app', () {
       expect(
-        rule.resolve(
+        const BackRule().resolve(
           location: const RoutePath('/home'),
           menu: NaDrawerVisibility.closed,
         ),
@@ -72,25 +73,34 @@ void main() {
       );
     });
 
-    test('the menu entry stays selected on its sub-pages only', () {
+    test('the menu entry stays selected on its sub-pages', () {
       expect(
         MenuDestination.meetings.selectionAt(
           location: const RoutePath('/listfull/K%C3%B8benhavn'),
         ),
         NaSelection.selected,
       );
+    });
+
+    test('the menu entry is selected on its own page', () {
       expect(
         MenuDestination.meetings.selectionAt(
           location: MenuDestination.meetings.path,
         ),
         NaSelection.selected,
       );
+    });
+
+    test('a page that only starts with the same text is not a sub-page', () {
       expect(
         MenuDestination.meetings.selectionAt(
           location: const RoutePath('/listfullness'),
         ),
         NaSelection.unselected,
       );
+    });
+
+    test('other menu entries are not selected on the sub-pages', () {
       expect(
         MenuDestination.home.selectionAt(
           location: const RoutePath('/listfull/Aarhus'),
@@ -108,83 +118,113 @@ void main() {
   });
 
   group('GlobalLoading', () {
-    test('is reference counted and never goes negative', () {
-      final harness = TestContainer.build();
-      addTearDown(harness.dispose);
-      final loading = harness.read(globalLoadingProvider.notifier)..dismiss();
-      expect(harness.read(globalLoadingProvider), const LoadingIdle());
-      loading
-        ..present(text: 'Locating…')
-        ..present(text: 'Finding meetings…');
-      expect(
-        harness.read(globalLoadingProvider),
-        const LoadingActive(
-          count: 2,
-          status: LoadingText(text: 'Finding meetings…'),
-        ),
-      );
-      loading.dismiss();
-      expect(harness.read(globalLoadingProvider), isA<LoadingActive>());
-      loading.dismiss();
-      expect(harness.read(globalLoadingProvider), const LoadingIdle());
+    test('never goes negative', () {
+      final fixture = _Fixture()
+        ..dismiss()
+        ..present(text: _locating)
+        ..dismiss();
+
+      expect(fixture.loading, const LoadingIdle());
     });
 
-    test('busy events present and dismiss the bar', () async {
-      final harness = TestContainer.build();
-      addTearDown(harness.dispose);
-      final subscription = harness.container.listen(
-        globalLoadingProvider,
-        (previous, next) {},
-      );
-      addTearDown(subscription.close);
-      final tracker = BusyTracker(bus: harness.events);
-      final finish = Completer<void>();
-      final work = tracker.track(
-        activity: BusyActivity.findingMeetings,
-        work: () => finish.future,
-      );
-      await Future<void>.delayed(Duration.zero);
+    test('counts presentations and shows the latest text', () {
+      final fixture = _Fixture()
+        ..present(text: _locating)
+        ..present(text: _finding);
+
       expect(
-        harness.read(globalLoadingProvider),
+        fixture.loading,
+        LoadingActive(count: 2, status: LoadingText(text: _finding.value)),
+      );
+    });
+
+    test('stays active until every presentation is dismissed', () {
+      final fixture = _Fixture()
+        ..present(text: _locating)
+        ..present(text: _finding)
+        ..dismiss();
+
+      expect(fixture.loading, isA<LoadingActive>());
+    });
+
+    test('is idle once every presentation is dismissed', () {
+      final fixture = _Fixture()
+        ..present(text: _locating)
+        ..present(text: _finding)
+        ..dismiss()
+        ..dismiss();
+
+      expect(fixture.loading, const LoadingIdle());
+    });
+  });
+
+  group('busy events', () {
+    test('a busy activity presents the bar', () async {
+      final fixture = _Fixture();
+
+      unawaited(fixture.trackFinding(work: () => Completer<void>().future));
+      await pumpEventQueue();
+
+      expect(
+        fixture.loading,
         const LoadingActive(
           count: 1,
           status: BusyStatus(activity: BusyActivity.findingMeetings),
         ),
       );
+    });
+
+    test('finished work dismisses the bar', () async {
+      final fixture = _Fixture();
+      final finish = Completer<void>();
+      final work = fixture.trackFinding(work: () => finish.future);
+      await pumpEventQueue();
+
       finish.complete();
       await work;
-      await Future<void>.delayed(Duration.zero);
-      expect(harness.read(globalLoadingProvider), const LoadingIdle());
+      await pumpEventQueue();
+
+      expect(fixture.loading, const LoadingIdle());
     });
 
     test('a failed piece of work still ends the busy activity', () async {
-      final harness = TestContainer.build();
-      addTearDown(harness.dispose);
-      final tracker = BusyTracker(bus: harness.events);
+      final fixture = _Fixture();
+
       await expectLater(
-        tracker.track<void>(
-          activity: BusyActivity.findingMeetings,
+        fixture.trackFinding(
           work: () => Future.error(StateError('offline')),
         ),
         throwsStateError,
       );
-      expect(harness.events.recordedOf<BusyStarted>(), hasLength(1));
-      expect(harness.events.recordedOf<BusyEnded>(), hasLength(1));
+
+      expect(fixture.busyStarted, hasLength(1));
+      expect(fixture.busyEnded, hasLength(1));
     });
   });
 
-  group('MenuController and destinations', () {
-    test('opens and closes', () {
-      final harness = TestContainer.build();
-      addTearDown(harness.dispose);
-      final menu = harness.read(menuControllerProvider.notifier);
-      expect(harness.read(menuControllerProvider), NaDrawerVisibility.closed);
-      menu.open();
-      expect(harness.read(menuControllerProvider), NaDrawerVisibility.open);
-      menu.close();
-      expect(harness.read(menuControllerProvider), NaDrawerVisibility.closed);
+  group('MenuController', () {
+    test('starts closed', () {
+      final fixture = _Fixture();
+
+      expect(fixture.menu, NaDrawerVisibility.closed);
     });
 
+    test('opens', () {
+      final fixture = _Fixture()..openMenu();
+
+      expect(fixture.menu, NaDrawerVisibility.open);
+    });
+
+    test('closes', () {
+      final fixture = _Fixture()
+        ..openMenu()
+        ..closeMenu();
+
+      expect(fixture.menu, NaDrawerVisibility.closed);
+    });
+  });
+
+  group('destinations', () {
     test('twelve destinations in legacy order', () {
       expect(MenuDestination.values.map((d) => d.path.value), [
         '/home',
@@ -200,47 +240,129 @@ void main() {
         '/settings',
         '/contact',
       ]);
+    });
+
+    test('book routes in order', () {
+      expect(BookRoute.values.map((b) => b.path.value), [
+        '/basic-text',
+        '/how-and-why',
+        '/step-working-guides',
+      ]);
+    });
+  });
+
+  group('docked player', () {
+    test('no player takes no height', () {
       expect(const NoPlayer().height, 0);
+    });
+
+    test('a docked player takes its height', () {
       expect(
         const PlayerDocked(player: SizedBox.shrink(), height: 64).height,
         64,
       );
     });
+
+    test('nothing docks while the player is idle', () {
+      final fixture = _Fixture();
+
+      expect(fixture.docked, isA<NoPlayer>());
+    });
+
+    test('the player docks while it is active', () async {
+      final fixture = _Fixture();
+
+      await fixture.play();
+
+      expect(
+        fixture.docked,
+        isA<PlayerDocked>().having(
+          (docked) => docked.height,
+          'height',
+          DockedPlayerBar.height,
+        ),
+      );
+    });
+
+    test('the player undocks when it stops', () async {
+      final fixture = _Fixture();
+      await fixture.play();
+
+      await fixture.stop();
+
+      expect(fixture.docked, isA<NoPlayer>());
+    });
   });
 
-  test('the player docks while it is active', () async {
+  group('loading states', () {
+    test('idle hashes by value', () {
+      expect(const LoadingIdle().hashCode, const LoadingIdle().hashCode);
+    });
+
+    test('active hashes by value', () {
+      expect(
+        const LoadingActive(count: 1, status: LoadingText(text: 'a')).hashCode,
+        const LoadingActive(count: 1, status: LoadingText(text: 'a')).hashCode,
+      );
+    });
+
+    test('busy status hashes by value', () {
+      expect(
+        const BusyStatus(activity: BusyActivity.findingMeetings).hashCode,
+        const BusyStatus(activity: BusyActivity.findingMeetings).hashCode,
+      );
+    });
+  });
+}
+
+const NaLabel _locating = NaLabel('Locating…');
+const NaLabel _finding = NaLabel('Finding meetings…');
+
+final class _Fixture {
+  factory _Fixture() {
     final harness = TestContainer.build();
     addTearDown(harness.dispose);
-    expect(harness.read(dockedPlayerProvider), isA<NoPlayer>());
-    await harness
-        .read(mediaPlayerProvider.notifier)
-        .play(playlist: aBookPlaylist(), request: const ContinueListening());
-    expect(
-      harness.read(dockedPlayerProvider),
-      isA<PlayerDocked>().having(
-        (docked) => docked.height,
-        'height',
-        DockedPlayerBar.height,
-      ),
+    final subscription = harness.container.listen(
+      globalLoadingProvider,
+      (previous, next) {},
     );
-    await harness.read(mediaPlayerProvider.notifier).stop();
-    expect(harness.read(dockedPlayerProvider), isA<NoPlayer>());
-  });
+    addTearDown(subscription.close);
+    return _Fixture._(harness: harness);
+  }
 
-  test('loading states hash by value and book routes have labels', () {
-    expect(const LoadingIdle().hashCode, const LoadingIdle().hashCode);
-    expect(
-      const LoadingActive(count: 1, status: LoadingText(text: 'a')).hashCode,
-      const LoadingActive(count: 1, status: LoadingText(text: 'a')).hashCode,
-    );
-    expect(
-      const BusyStatus(activity: BusyActivity.findingMeetings).hashCode,
-      const BusyStatus(activity: BusyActivity.findingMeetings).hashCode,
-    );
-    expect(BookRoute.values.map((b) => b.path.value), [
-      '/basic-text',
-      '/how-and-why',
-      '/step-working-guides',
-    ]);
-  });
+  const _Fixture._({required TestContainer harness}) : _harness = harness;
+
+  final TestContainer _harness;
+
+  LoadingActivity get loading => _harness.read(globalLoadingProvider);
+
+  NaDrawerVisibility get menu => _harness.read(menuControllerProvider);
+
+  DockedPlayer get docked => _harness.read(dockedPlayerProvider);
+
+  Iterable<BusyStarted> get busyStarted =>
+      _harness.events.recordedOf<BusyStarted>();
+
+  Iterable<BusyEnded> get busyEnded => _harness.events.recordedOf<BusyEnded>();
+
+  void present({required NaLabel text}) =>
+      _harness.read(globalLoadingProvider.notifier).present(text: text.value);
+
+  void dismiss() => _harness.read(globalLoadingProvider.notifier).dismiss();
+
+  void openMenu() => _harness.read(menuControllerProvider.notifier).open();
+
+  void closeMenu() => _harness.read(menuControllerProvider.notifier).close();
+
+  Future<void> trackFinding({required Future<void> Function() work}) =>
+      BusyTracker(bus: _harness.events).track(
+        activity: BusyActivity.findingMeetings,
+        work: work,
+      );
+
+  Future<void> play() => _harness
+      .read(mediaPlayerProvider.notifier)
+      .play(playlist: aBookPlaylist(), request: const ContinueListening());
+
+  Future<void> stop() => _harness.read(mediaPlayerProvider.notifier).stop();
 }

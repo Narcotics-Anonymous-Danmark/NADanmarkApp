@@ -8,6 +8,9 @@ void main() {
   group('Weekday', () {
     test('maps BMLT tinyint 1 to Sunday', () {
       expect(Weekday.sunday.bmltTinyint, 1);
+    });
+
+    test('maps BMLT tinyint 7 to Saturday', () {
       expect(Weekday.saturday.bmltTinyint, 7);
     });
 
@@ -16,6 +19,9 @@ void main() {
         Weekday.orderedFrom(firstDay: FirstDayOfWeek.monday).first,
         Weekday.monday,
       );
+    });
+
+    test('orders Sunday last when Monday is first', () {
       expect(
         Weekday.orderedFrom(firstDay: FirstDayOfWeek.monday).last,
         Weekday.sunday,

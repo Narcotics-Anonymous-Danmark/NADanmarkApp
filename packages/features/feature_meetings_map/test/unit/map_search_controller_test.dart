@@ -6,509 +6,756 @@ import 'package:feature_meetings_map/feature_meetings_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:na_kernel/na_kernel.dart';
 import 'package:na_testing/na_testing.dart';
-
-const double degreesPerKm = 0.008993203354928916;
-
-const GeoPoint aarhus = GeoPoint(
-  latitude: Latitude(56.15),
-  longitude: Longitude(10.2),
-);
-
-const MapCamera fallbackCamera = MapCamera(
-  target: GeoPoint.searchFallback,
-  zoom: MapZoom.initial,
-);
-
-GeoPoint offset(GeoPoint from, {double northKm = 0, double eastKm = 0}) =>
-    GeoPoint(
-      latitude: Latitude(from.latitude.value + northKm * degreesPerKm),
-      longitude: Longitude(from.longitude.value + eastKm * degreesPerKm * 1.77),
-    );
-
-MeetingSpot spotAt(int id, GeoPoint point) =>
-    MeetingSpot(id: MeetingId(id), point: point);
-
-TestContainer mapHarness({
-  LocationAccess access = LocationAccess.granted,
-  FixDelivery delivery = const FixAtOnce(fix: NoFix()),
-  List<MeetingSpot> spots = const [],
-  Map<String, String> storedValues = const {},
-}) {
-  final harness = TestContainer.build(storedValues: storedValues);
-  addTearDown(harness.dispose);
-  harness.geolocation
-    ..currentAccess = access
-    ..delivery = delivery;
-  harness.meetingSearch.spots = Ok(value: spots);
-  return harness;
-}
-
-Future<void> flush() async {
-  for (var turn = 0; turn < 10; turn += 1) {
-    await Future<void>.delayed(Duration.zero);
-  }
-}
-
-Future<void> advance(TestContainer harness, Duration by) async {
-  harness.time.advance(by: by);
-  await flush();
-}
-
-Future<MapSearchController> open(TestContainer harness) async {
-  final map = harness.container.listen(mapSearchProvider, (previous, next) {});
-  final places = harness.container.listen(
-    placeSearchProvider,
-    (previous, next) {},
-  );
-  addTearDown(map.close);
-  addTearDown(places.close);
-  await flush();
-  return harness.read(mapSearchProvider.notifier);
-}
-
-MapSearchState stateOf(TestContainer harness) =>
-    harness.read(mapSearchProvider);
-
-Future<MapSurfaceMimic> drawSurface(
-  TestContainer harness, {
-  ViewportScript viewport = const ViewportFromZoom(),
-}) async {
-  final controller = harness.read(mapSearchProvider.notifier);
-  final initial = switch (stateOf(harness).stage) {
-    MapDrawn(:final initial) => initial,
-    PlacingCamera() => fail('map not drawn'),
-  };
-  final mimic = MapSurfaceMimic(camera: initial)
-    ..viewport = viewport
-    ..connect(events: controller);
-  controller
-    ..created(handle: mimic)
-    ..cameraMoved(camera: initial)
-    ..cameraIdle();
-  await flush();
-  return mimic;
-}
-
-Future<void> moveTo(MapSurfaceMimic mimic, MapCamera camera) async {
-  mimic.moveCamera(to: camera);
-  await flush();
-}
-
-List<SpotsQuery> queries(TestContainer harness) =>
-    List.unmodifiable(harness.meetingSearch.spotsQueries);
-
-List<BusyActivity> started(TestContainer harness) => List.unmodifiable(
-  harness.events.recordedOf<BusyStarted>().map((event) => event.activity),
-);
-
-List<BusyActivity> ended(TestContainer harness) => List.unmodifiable(
-  harness.events.recordedOf<BusyEnded>().map((event) => event.activity),
-);
-
-List<String> markerKeys(TestContainer harness) =>
-    stateOf(harness).markers.map((marker) => marker.key.value).toList();
+import 'package:riverpod/riverpod.dart';
 
 void main() {
   group('Initial camera', () {
+    test('the camera is placed while locating', () async {
+      final fixture = _Fixture(delivery: _aarhusAfterThreeSeconds);
+
+      await fixture.open();
+
+      expect(fixture.state.stage, const PlacingCamera());
+      expect(fixture.started, [BusyActivity.locating]);
+    });
+
     test('a position in time centres the map at zoom 8', () async {
-      final harness = mapHarness(
-        delivery: const FixAfter(
-          delay: Duration(seconds: 3),
-          fix: Located(point: aarhus),
-        ),
-      );
-      await open(harness);
-      expect(stateOf(harness).stage, const PlacingCamera());
-      expect(started(harness), [BusyActivity.locating]);
-      await advance(harness, const Duration(seconds: 3));
+      final fixture = _Fixture(delivery: _aarhusAfterThreeSeconds);
+      await fixture.open();
+
+      await fixture.advance(by: const Duration(seconds: 3));
+
       expect(
-        stateOf(harness).stage,
+        fixture.state.stage,
         const MapDrawn(
-          initial: MapCamera(target: aarhus, zoom: MapZoom.initial),
+          initial: MapCamera(target: _aarhus, zoom: MapZoom.initial),
           myLocation: MyLocationLayer.shown,
         ),
       );
-      expect(ended(harness), [BusyActivity.locating]);
+      expect(fixture.ended, [BusyActivity.locating]);
+    });
+
+    test('the camera waits up to ten seconds for a fix', () async {
+      final fixture = _Fixture(delivery: const FixNever());
+      await fixture.open();
+
+      await fixture.advance(by: const Duration(seconds: 9));
+
+      expect(fixture.state.stage, const PlacingCamera());
     });
 
     test('a timeout draws the default coordinates', () async {
-      final harness = mapHarness(delivery: const FixNever());
-      await open(harness);
-      await advance(harness, const Duration(seconds: 9));
-      expect(stateOf(harness).stage, const PlacingCamera());
-      await advance(harness, const Duration(seconds: 1));
+      final fixture = _Fixture(delivery: const FixNever());
+      await fixture.open();
+
+      await fixture.advance(by: const Duration(seconds: 9));
+      await fixture.advance(by: const Duration(seconds: 1));
+
       expect(
-        stateOf(harness).stage,
+        fixture.state.stage,
         const MapDrawn(
-          initial: fallbackCamera,
+          initial: _fallbackCamera,
           myLocation: MyLocationLayer.shown,
         ),
       );
-      expect(ended(harness), [BusyActivity.locating]);
+      expect(fixture.ended, [BusyActivity.locating]);
     });
 
     test('a fix after the timeout is ignored', () async {
-      final harness = mapHarness(
+      final fixture = _Fixture(
         delivery: const FixAfter(
           delay: Duration(seconds: 15),
-          fix: Located(point: aarhus),
+          fix: Located(point: _aarhus),
         ),
       );
-      await open(harness);
-      await advance(harness, const Duration(seconds: 20));
-      expect(
-        (stateOf(harness).stage as MapDrawn).initial,
-        fallbackCamera,
-      );
+      await fixture.open();
+
+      await fixture.advance(by: const Duration(seconds: 20));
+
+      expect((fixture.state.stage as MapDrawn).initial, _fallbackCamera);
     });
 
     test('a failed fix draws the default coordinates at once', () async {
-      final harness = mapHarness();
-      await open(harness);
-      expect((stateOf(harness).stage as MapDrawn).initial, fallbackCamera);
+      final fixture = _Fixture();
+
+      await fixture.open();
+
+      expect((fixture.state.stage as MapDrawn).initial, _fallbackCamera);
     });
 
     test('without permission the map draws without a prompt', () async {
-      final harness = mapHarness(access: LocationAccess.askable);
-      await open(harness);
+      final fixture = _Fixture(access: LocationAccess.askable);
+
+      await fixture.open();
+
       expect(
-        stateOf(harness).stage,
+        fixture.state.stage,
         const MapDrawn(
-          initial: fallbackCamera,
+          initial: _fallbackCamera,
           myLocation: MyLocationLayer.hidden,
         ),
       );
-      expect(harness.geolocation.requestCalls, const CallCount(0));
-      expect(harness.geolocation.positionCalls, const CallCount(0));
-      expect(started(harness), isEmpty);
+      expect(fixture.permissionRequests, const CallCount(0));
+      expect(fixture.positionRequests, const CallCount(0));
+      expect(fixture.started, isEmpty);
     });
   });
 
   group('Searching', () {
     test('the first idle searches with the auto radius', () async {
-      final harness = mapHarness();
-      await open(harness);
-      await drawSurface(
-        harness,
-        viewport: ViewportFixed(
-          bounds: MapBounds(
-            southWest: offset(GeoPoint.searchFallback, northKm: -20),
-            northEast: offset(GeoPoint.searchFallback, northKm: 20),
-          ),
-        ),
-      );
-      expect(queries(harness).single.centre, GeoPoint.searchFallback);
-      expect(queries(harness).single.radius.code, '22');
-      expect(stateOf(harness).status, MapSearchStatus.searched);
-      expect(
-        started(harness).where((a) => a == BusyActivity.findingMeetings),
-        hasLength(1),
-      );
-      expect(
-        ended(harness).where((a) => a == BusyActivity.findingMeetings),
-        hasLength(1),
-      );
+      final fixture = _Fixture();
+      await fixture.open();
+
+      await fixture.drawSurface(viewport: _fortyKmTall);
+
+      expect(fixture.queries.single.centre, GeoPoint.searchFallback);
+      expect(fixture.queries.single.radius.code, '22');
     });
 
-    test('a small pan keeps the pins, a large pan searches again', () async {
-      final harness = mapHarness();
-      await open(harness);
-      final mimic = await drawSurface(
-        harness,
-        viewport: ViewportFixed(
-          bounds: MapBounds(
-            southWest: offset(GeoPoint.searchFallback, northKm: -20),
-            northEast: offset(GeoPoint.searchFallback, northKm: 20),
-          ),
-        ),
-      );
-      await moveTo(
-        mimic,
-        MapCamera(
-          target: offset(GeoPoint.searchFallback, northKm: 1),
+    test('the first search succeeds', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+
+      await fixture.drawSurface(viewport: _fortyKmTall);
+
+      expect(fixture.state.status, MapSearchStatus.searched);
+    });
+
+    test('the first search shows the loading activity once', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+
+      await fixture.drawSurface(viewport: _fortyKmTall);
+
+      expect(fixture.findingMeetingsStarted, hasLength(1));
+      expect(fixture.findingMeetingsEnded, hasLength(1));
+    });
+
+    test('a small pan keeps the pins', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      final map = await fixture.drawSurface(viewport: _fortyKmTall);
+
+      await fixture.moveTo(
+        map: map,
+        camera: MapCamera(
+          target: GeoPoint.searchFallback.shifted(north: const _KmShift(1)),
           zoom: MapZoom.initial,
         ),
       );
-      expect(queries(harness), hasLength(1));
-      await moveTo(
-        mimic,
-        MapCamera(
-          target: offset(GeoPoint.searchFallback, northKm: 3),
+
+      expect(fixture.queries, hasLength(1));
+    });
+
+    test('a large pan searches again', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      final map = await fixture.drawSurface(viewport: _fortyKmTall);
+
+      await fixture.moveTo(
+        map: map,
+        camera: MapCamera(
+          target: GeoPoint.searchFallback.shifted(north: const _KmShift(3)),
           zoom: MapZoom.initial,
         ),
       );
-      expect(queries(harness), hasLength(2));
+
+      expect(fixture.queries, hasLength(2));
     });
 
-    test('zooming out searches again, zooming in does not', () async {
-      final harness = mapHarness();
-      await open(harness);
-      final mimic = await drawSurface(harness);
-      await moveTo(
-        mimic,
-        const MapCamera(target: GeoPoint.searchFallback, zoom: MapZoom(9)),
+    test('zooming in does not search again', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      await fixture.moveTo(
+        map: map,
+        camera: const MapCamera(
+          target: GeoPoint.searchFallback,
+          zoom: MapZoom(9),
+        ),
       );
-      expect(queries(harness), hasLength(1));
-      await moveTo(
-        mimic,
-        const MapCamera(target: GeoPoint.searchFallback, zoom: MapZoom(7)),
+
+      expect(fixture.queries, hasLength(1));
+    });
+
+    test('zooming out searches again', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      await fixture.moveTo(
+        map: map,
+        camera: const MapCamera(
+          target: GeoPoint.searchFallback,
+          zoom: MapZoom(7),
+        ),
       );
-      expect(queries(harness), hasLength(2));
+
+      expect(fixture.queries, hasLength(2));
     });
 
     test('pins are placed for visible spots only', () async {
-      final harness = mapHarness(
+      final fixture = _Fixture(
         spots: [
-          spotAt(1, offset(GeoPoint.searchFallback, northKm: 5)),
-          spotAt(2, offset(GeoPoint.searchFallback, eastKm: 30)),
-          spotAt(3, offset(GeoPoint.searchFallback, northKm: 900)),
+          MeetingSpot(
+            id: const MeetingId(1),
+            point: GeoPoint.searchFallback.shifted(north: const _KmShift(5)),
+          ),
+          MeetingSpot(
+            id: const MeetingId(2),
+            point: GeoPoint.searchFallback.shifted(east: const _KmShift(30)),
+          ),
+          MeetingSpot(
+            id: const MeetingId(3),
+            point: GeoPoint.searchFallback.shifted(north: const _KmShift(900)),
+          ),
         ],
       );
-      await open(harness);
-      await drawSurface(harness);
-      expect(markerKeys(harness), ['pin-1', 'pin-2']);
+      await fixture.open();
+
+      await fixture.drawSurface();
+
+      expect(fixture.markerKeys, ['pin-1', 'pin-2']);
+    });
+
+    test('close pins are clustered', () async {
+      final fixture = _Fixture(spots: _closeSpots);
+      await fixture.open();
+
+      await fixture.drawSurface();
+
+      expect(fixture.markerKeys, ['cluster-1']);
     });
 
     test('pins re-cluster after a zoom without a new search', () async {
-      final harness = mapHarness(
-        spots: [
-          spotAt(1, offset(GeoPoint.searchFallback, northKm: 0.2)),
-          spotAt(2, offset(GeoPoint.searchFallback, northKm: 0.4)),
-          spotAt(3, offset(GeoPoint.searchFallback, northKm: 0.6)),
-        ],
-      );
-      await open(harness);
-      final mimic = await drawSurface(harness);
-      expect(markerKeys(harness), ['cluster-1']);
-      await moveTo(
-        mimic,
-        const MapCamera(
+      final fixture = _Fixture(spots: _closeSpots);
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      await fixture.moveTo(
+        map: map,
+        camera: const MapCamera(
           target: GeoPoint.searchFallback,
           zoom: MapZoom.clusteringLimit,
         ),
       );
-      expect(queries(harness), hasLength(1));
-      expect(markerKeys(harness), ['pin-1', 'pin-2', 'pin-3']);
+
+      expect(fixture.queries, hasLength(1));
+      expect(fixture.markerKeys, ['pin-1', 'pin-2', 'pin-3']);
     });
 
-    test('a failure shows the error and retry searches again', () async {
-      final harness = mapHarness(
-        spots: [spotAt(1, GeoPoint.searchFallback)],
-      );
-      harness.meetingSearch.queueSpots(
-        result: const Err(error: NetworkFailure(detail: 'down')),
-      );
-      final controller = await open(harness);
-      await drawSurface(harness);
-      expect(stateOf(harness).status, MapSearchStatus.failed);
-      expect(
-        ended(harness).where((a) => a == BusyActivity.findingMeetings),
-        hasLength(1),
-      );
-      await controller.retry();
-      await flush();
-      expect(stateOf(harness).status, MapSearchStatus.searched);
-      expect(markerKeys(harness), ['pin-1']);
+    test('a failure shows the error', () async {
+      final fixture = _Fixture(spots: _oneSpot, search: _Search.failsOnce);
+      await fixture.open();
+
+      await fixture.drawSurface();
+
+      expect(fixture.state.status, MapSearchStatus.failed);
+      expect(fixture.findingMeetingsEnded, hasLength(1));
+    });
+
+    test('retry after a failure searches again', () async {
+      final fixture = _Fixture(spots: _oneSpot, search: _Search.failsOnce);
+      await fixture.open();
+      await fixture.drawSurface();
+
+      await fixture.retry();
+
+      expect(fixture.state.status, MapSearchStatus.searched);
+      expect(fixture.markerKeys, ['pin-1']);
+    });
+
+    test('a newer search shows its pins while an older one waits', () async {
+      final fixture = _Fixture(search: _Search.olderThenNewer)..holdSpots();
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      await fixture.moveTo(map: map, camera: _thirtyKmNorth);
+
+      expect(fixture.markerKeys, ['pin-2']);
     });
 
     test('an older result is discarded', () async {
-      final harness = mapHarness();
-      harness.meetingSearch
-        ..queueSpots(result: Ok(value: [spotAt(1, GeoPoint.searchFallback)]))
-        ..queueSpots(
-          result: Ok(
-            value: [spotAt(2, offset(GeoPoint.searchFallback, northKm: 30))],
-          ),
-        );
-      final gate = harness.meetingSearch.holdSpots();
-      await open(harness);
-      final mimic = await drawSurface(harness);
-      final moved = MapCamera(
-        target: offset(GeoPoint.searchFallback, northKm: 30),
-        zoom: MapZoom.initial,
-      );
-      await moveTo(mimic, moved);
-      expect(markerKeys(harness), ['pin-2']);
+      final fixture = _Fixture(search: _Search.olderThenNewer);
+      final gate = fixture.holdSpots();
+      await fixture.open();
+      final map = await fixture.drawSurface();
+      await fixture.moveTo(map: map, camera: _thirtyKmNorth);
+
       gate.open();
-      await flush();
-      expect(markerKeys(harness), ['pin-2']);
+      await _Fixture.flush();
+
+      expect(fixture.markerKeys, ['pin-2']);
     });
 
     test('leaving during a search ends the loading activity', () async {
-      final harness = mapHarness();
-      final gate = harness.meetingSearch.holdSpots();
-      final map = harness.container.listen(
-        mapSearchProvider,
-        (previous, next) {},
-      );
-      await flush();
-      await drawSurface(harness);
-      expect(started(harness), contains(BusyActivity.findingMeetings));
+      final fixture = _Fixture()..holdSpots();
+      final map = await fixture.watchMapOnly();
+      await fixture.drawSurface();
+
       map.close();
-      await flush();
-      expect(ended(harness), contains(BusyActivity.findingMeetings));
-      gate.open();
-      await flush();
+      await _Fixture.flush();
+
+      expect(fixture.started, contains(BusyActivity.findingMeetings));
+      expect(fixture.ended, contains(BusyActivity.findingMeetings));
     });
   });
 
   group('Taps', () {
     test('a pin asks for the details of all its meetings', () async {
-      final harness = mapHarness(
-        spots: [
-          spotAt(7, GeoPoint.searchFallback),
-          spotAt(8, GeoPoint.searchFallback),
+      final fixture = _Fixture(
+        spots: const [
+          MeetingSpot(id: MeetingId(7), point: GeoPoint.searchFallback),
+          MeetingSpot(id: MeetingId(8), point: GeoPoint.searchFallback),
         ],
       );
-      final controller = await open(harness);
-      await drawSurface(harness);
-      controller.markerTapped(marker: const MarkerKey('pin-7'));
+      await fixture.open();
+      await fixture.drawSurface();
+
+      fixture.tap(marker: const MarkerKey('pin-7'));
+
       expect(
-        (stateOf(harness).details as DetailsFor).meetings,
+        (fixture.state.details as DetailsFor).meetings,
         MeetingIds(ids: const [MeetingId(7), MeetingId(8)]),
       );
     });
 
     test('a cluster fits its pins', () async {
-      final harness = mapHarness(
-        spots: [
-          spotAt(1, offset(GeoPoint.searchFallback, northKm: 0.2)),
-          spotAt(2, offset(GeoPoint.searchFallback, northKm: 0.4)),
-          spotAt(3, offset(GeoPoint.searchFallback, northKm: 0.6)),
-        ],
-      );
-      final controller = await open(harness);
-      final mimic = await drawSurface(harness);
-      controller.markerTapped(marker: const MarkerKey('cluster-1'));
-      await flush();
+      final fixture = _Fixture(spots: _closeSpots);
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      fixture.tap(marker: const MarkerKey('cluster-1'));
+      await _Fixture.flush();
+
       expect(
-        mimic.fits.single,
+        map.fits.single,
         MapBounds(
-          southWest: offset(GeoPoint.searchFallback, northKm: 0.2),
-          northEast: offset(GeoPoint.searchFallback, northKm: 0.6),
+          southWest: GeoPoint.searchFallback.shifted(
+            north: const _KmShift(0.2),
+          ),
+          northEast: GeoPoint.searchFallback.shifted(
+            north: const _KmShift(0.6),
+          ),
         ),
       );
-      expect(stateOf(harness).details, const NoDetails());
+      expect(fixture.state.details, const NoDetails());
     });
 
     test('an unknown key does nothing', () async {
-      final harness = mapHarness();
-      final controller = await open(harness);
-      await drawSurface(harness);
-      controller.markerTapped(marker: const MarkerKey('pin-404'));
-      expect(stateOf(harness).details, const NoDetails());
+      final fixture = _Fixture();
+      await fixture.open();
+      await fixture.drawSurface();
+
+      fixture.tap(marker: const MarkerKey('pin-404'));
+
+      expect(fixture.state.details, const NoDetails());
     });
   });
 
   group('Places', () {
-    test('choosing a place drops a marker and moves to zoom 10', () async {
-      final harness = mapHarness();
-      await open(harness);
-      final mimic = await drawSurface(harness);
-      await harness
-          .read(placeSearchProvider.notifier)
-          .choose(prediction: aarhusPlace.prediction);
-      await flush();
-      expect(mimic.moves, [
+    test('choosing a place moves to zoom 10', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      await fixture.choose(prediction: aarhusPlace.prediction);
+
+      expect(map.moves, [
         MapCamera(target: aarhusPlace.point, zoom: MapZoom.place),
       ]);
+    });
+
+    test('choosing a place drops a marker', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      await fixture.drawSurface();
+
+      await fixture.choose(prediction: aarhusPlace.prediction);
+
       expect(
-        stateOf(harness).markers.last,
+        fixture.state.markers.last,
         PlaceMarker(
           description: aarhusPlace.description,
           point: aarhusPlace.point,
         ),
       );
-      expect(mimic.infoWindows[MarkerKey.place], InfoWindowState.shown);
+    });
+
+    test('choosing a place opens its info window', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      await fixture.choose(prediction: aarhusPlace.prediction);
+
+      expect(map.infoWindows[MarkerKey.place], InfoWindowState.shown);
+    });
+
+    test('choosing a place fills the query and hides suggestions', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      await fixture.drawSurface();
+
+      await fixture.choose(prediction: aarhusPlace.prediction);
+
       expect(
-        harness.read(placeSearchProvider),
+        fixture.placeSearch,
         PlaceSearchState(
           query: PlaceQuery(aarhusPlace.description.value),
           suggestions: const NoSuggestions(),
         ),
       );
-      expect(queries(harness), hasLength(2));
-      harness
-          .read(mapSearchProvider.notifier)
-          .markerTapped(
-            marker: MarkerKey.place,
-          );
-      await flush();
-      expect(mimic.infoWindows[MarkerKey.place], InfoWindowState.hidden);
     });
 
-    test('typing waits 300 ms and asks in the app language', () async {
-      final harness = mapHarness(storedValues: {'language': 'en'});
-      await open(harness);
-      final places = harness.read(placeSearchProvider.notifier)
+    test('choosing a place searches around it', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      await fixture.drawSurface();
+
+      await fixture.choose(prediction: aarhusPlace.prediction);
+
+      expect(fixture.queries, hasLength(2));
+    });
+
+    test('tapping the place marker hides its info window', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      final map = await fixture.drawSurface();
+      await fixture.choose(prediction: aarhusPlace.prediction);
+
+      fixture.tap(marker: MarkerKey.place);
+      await _Fixture.flush();
+
+      expect(map.infoWindows[MarkerKey.place], InfoWindowState.hidden);
+    });
+
+    test('typing waits 300 ms before asking', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      fixture.places
         ..type(query: const PlaceQuery('A'))
         ..type(query: const PlaceQuery('Aa'))
         ..type(query: const PlaceQuery('Aar'));
-      await advance(harness, const Duration(milliseconds: 299));
-      expect(harness.places.predictionQueries, isEmpty);
-      await advance(harness, const Duration(milliseconds: 1));
-      expect(harness.places.predictionQueries, const [
+
+      await fixture.advance(by: const Duration(milliseconds: 299));
+
+      expect(fixture.predictionQueries, isEmpty);
+    });
+
+    test('typing asks in the app language', () async {
+      final fixture = _Fixture(storedValues: {'language': 'en'});
+      await fixture.open();
+      fixture.places
+        ..type(query: const PlaceQuery('A'))
+        ..type(query: const PlaceQuery('Aa'))
+        ..type(query: const PlaceQuery('Aar'));
+
+      await fixture.advance(by: const Duration(milliseconds: 299));
+      await fixture.advance(by: const Duration(milliseconds: 1));
+
+      expect(fixture.predictionQueries, const [
         PredictionsQuery(query: PlaceQuery('Aar'), language: Language.english),
       ]);
+    });
+
+    test('the predictions become the suggestions', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      fixture.places.type(query: const PlaceQuery('Aar'));
+
+      await fixture.advance(by: const Duration(milliseconds: 300));
+
       expect(
-        harness.read(placeSearchProvider).suggestions,
+        fixture.placeSearch.suggestions,
         Suggestions(
           predictions: [aarhusPlace.prediction, aarhusCentrePlace.prediction],
         ),
       );
-      places.type(query: PlaceQuery.empty);
-      expect(
-        harness.read(placeSearchProvider).suggestions,
-        const NoSuggestions(),
-      );
+    });
+
+    test('an empty query hides the suggestions', () async {
+      final fixture = _Fixture();
+      await fixture.open();
+      fixture.places.type(query: const PlaceQuery('Aar'));
+      await fixture.advance(by: const Duration(milliseconds: 300));
+
+      fixture.places.type(query: PlaceQuery.empty);
+
+      expect(fixture.placeSearch.suggestions, const NoSuggestions());
     });
 
     test('clearing before the pause sends nothing', () async {
-      final harness = mapHarness();
-      await open(harness);
-      harness.read(placeSearchProvider.notifier)
+      final fixture = _Fixture();
+      await fixture.open();
+      fixture.places
         ..type(query: const PlaceQuery('Aar'))
         ..type(query: PlaceQuery.empty);
-      await advance(harness, const Duration(seconds: 1));
-      expect(harness.places.predictionQueries, isEmpty);
+
+      await fixture.advance(by: const Duration(seconds: 1));
+
+      expect(fixture.predictionQueries, isEmpty);
     });
 
     test('an older answer never replaces a newer one', () async {
-      final harness = mapHarness();
-      await open(harness);
-      final gate = harness.places.holdPredictions();
-      final places = harness.read(placeSearchProvider.notifier)
-        ..type(query: const PlaceQuery('Aar'));
-      await advance(harness, const Duration(milliseconds: 300));
-      places.type(query: const PlaceQuery('Ode'));
-      await advance(harness, const Duration(milliseconds: 300));
+      final fixture = _Fixture();
+      await fixture.open();
+      final gate = fixture.holdPredictions();
+      fixture.places.type(query: const PlaceQuery('Aar'));
+      await fixture.advance(by: const Duration(milliseconds: 300));
+      fixture.places.type(query: const PlaceQuery('Ode'));
+      await fixture.advance(by: const Duration(milliseconds: 300));
+
       gate.open();
-      await flush();
+      await _Fixture.flush();
+
       expect(
-        harness.read(placeSearchProvider).suggestions,
+        fixture.placeSearch.suggestions,
         Suggestions(predictions: [odensePlace.prediction]),
       );
     });
 
-    test('failures show no suggestions and leave the map', () async {
-      final harness = mapHarness();
-      await open(harness);
-      final mimic = await drawSurface(harness);
-      harness.places.answer = PlacesAnswer.failing;
-      final places = harness.read(placeSearchProvider.notifier)
-        ..type(query: const PlaceQuery('Aar'));
-      await advance(harness, const Duration(milliseconds: 300));
-      expect(
-        harness.read(placeSearchProvider).suggestions,
-        const NoSuggestions(),
-      );
-      await places.choose(prediction: aarhusPlace.prediction);
-      await flush();
-      expect(mimic.moves, isEmpty);
-      expect(
-        stateOf(harness).markers.whereType<PlaceMarker>(),
-        isEmpty,
-      );
+    test('a failed lookup shows no suggestions', () async {
+      final fixture = _Fixture(places: PlacesAnswer.failing);
+      await fixture.open();
+      await fixture.drawSurface();
+      fixture.places.type(query: const PlaceQuery('Aar'));
+
+      await fixture.advance(by: const Duration(milliseconds: 300));
+
+      expect(fixture.placeSearch.suggestions, const NoSuggestions());
+    });
+
+    test('a failed place lookup leaves the map', () async {
+      final fixture = _Fixture(places: PlacesAnswer.failing);
+      await fixture.open();
+      final map = await fixture.drawSurface();
+
+      await fixture.choose(prediction: aarhusPlace.prediction);
+
+      expect(map.moves, isEmpty);
+      expect(fixture.state.markers.whereType<PlaceMarker>(), isEmpty);
     });
   });
+}
+
+extension type const _KmShift(double value) {}
+
+extension on GeoPoint {
+  static const double _degreesPerKm = 0.008993203354928916;
+
+  GeoPoint shifted({
+    _KmShift north = const _KmShift(0),
+    _KmShift east = const _KmShift(0),
+  }) => GeoPoint(
+    latitude: Latitude(latitude.value + north.value * _degreesPerKm),
+    longitude: Longitude(
+      longitude.value + east.value * _degreesPerKm * 1.77,
+    ),
+  );
+}
+
+const GeoPoint _aarhus = GeoPoint(
+  latitude: Latitude(56.15),
+  longitude: Longitude(10.2),
+);
+
+const MapCamera _fallbackCamera = MapCamera(
+  target: GeoPoint.searchFallback,
+  zoom: MapZoom.initial,
+);
+
+const FixDelivery _aarhusAfterThreeSeconds = FixAfter(
+  delay: Duration(seconds: 3),
+  fix: Located(point: _aarhus),
+);
+
+const List<MeetingSpot> _oneSpot = [
+  MeetingSpot(id: MeetingId(1), point: GeoPoint.searchFallback),
+];
+
+final ViewportScript _fortyKmTall = ViewportFixed(
+  bounds: MapBounds(
+    southWest: GeoPoint.searchFallback.shifted(north: const _KmShift(-20)),
+    northEast: GeoPoint.searchFallback.shifted(north: const _KmShift(20)),
+  ),
+);
+
+final List<MeetingSpot> _closeSpots = [
+  MeetingSpot(
+    id: const MeetingId(1),
+    point: GeoPoint.searchFallback.shifted(north: const _KmShift(0.2)),
+  ),
+  MeetingSpot(
+    id: const MeetingId(2),
+    point: GeoPoint.searchFallback.shifted(north: const _KmShift(0.4)),
+  ),
+  MeetingSpot(
+    id: const MeetingId(3),
+    point: GeoPoint.searchFallback.shifted(north: const _KmShift(0.6)),
+  ),
+];
+
+final MapCamera _thirtyKmNorth = MapCamera(
+  target: GeoPoint.searchFallback.shifted(north: const _KmShift(30)),
+  zoom: MapZoom.initial,
+);
+
+enum _Search { answers, failsOnce, olderThenNewer }
+
+final class _Fixture {
+  factory _Fixture({
+    LocationAccess access = LocationAccess.granted,
+    FixDelivery delivery = const FixAtOnce(fix: NoFix()),
+    List<MeetingSpot> spots = const [],
+    _Search search = _Search.answers,
+    PlacesAnswer places = PlacesAnswer.known,
+    Map<String, String> storedValues = const {},
+  }) {
+    final harness = TestContainer.build(storedValues: storedValues);
+    addTearDown(harness.dispose);
+    harness.geolocation
+      ..currentAccess = access
+      ..delivery = delivery;
+    harness.meetingSearch.spots = Ok(value: spots);
+    switch (search) {
+      case _Search.answers:
+        break;
+      case _Search.failsOnce:
+        harness.meetingSearch.queueSpots(
+          result: const Err(error: NetworkFailure(detail: 'down')),
+        );
+      case _Search.olderThenNewer:
+        harness.meetingSearch
+          ..queueSpots(result: const Ok(value: _oneSpot))
+          ..queueSpots(
+            result: Ok(
+              value: [
+                MeetingSpot(
+                  id: const MeetingId(2),
+                  point: GeoPoint.searchFallback.shifted(
+                    north: const _KmShift(30),
+                  ),
+                ),
+              ],
+            ),
+          );
+    }
+    harness.places.answer = places;
+    return _Fixture._(harness: harness);
+  }
+
+  const _Fixture._({required TestContainer harness}) : _harness = harness;
+
+  final TestContainer _harness;
+
+  MapSearchState get state => _harness.read(mapSearchProvider);
+
+  PlaceSearchState get placeSearch => _harness.read(placeSearchProvider);
+
+  PlaceSearchController get places =>
+      _harness.read(placeSearchProvider.notifier);
+
+  List<SpotsQuery> get queries =>
+      List.unmodifiable(_harness.meetingSearch.spotsQueries);
+
+  List<PredictionsQuery> get predictionQueries =>
+      _harness.places.predictionQueries;
+
+  CallCount get permissionRequests => _harness.geolocation.requestCalls;
+
+  CallCount get positionRequests => _harness.geolocation.positionCalls;
+
+  List<BusyActivity> get started => List.unmodifiable(
+    _harness.events.recordedOf<BusyStarted>().map((event) => event.activity),
+  );
+
+  List<BusyActivity> get ended => List.unmodifiable(
+    _harness.events.recordedOf<BusyEnded>().map((event) => event.activity),
+  );
+
+  Iterable<BusyActivity> get findingMeetingsStarted =>
+      started.where((activity) => activity == BusyActivity.findingMeetings);
+
+  Iterable<BusyActivity> get findingMeetingsEnded =>
+      ended.where((activity) => activity == BusyActivity.findingMeetings);
+
+  List<String> get markerKeys =>
+      state.markers.map((marker) => marker.key.value).toList();
+
+  PortGate holdSpots() => _harness.meetingSearch.holdSpots();
+
+  PortGate holdPredictions() => _harness.places.holdPredictions();
+
+  Future<void> open() async {
+    final map = await watchMapOnly();
+    final places = _harness.container.listen(
+      placeSearchProvider,
+      (previous, next) {},
+    );
+    addTearDown(map.close);
+    addTearDown(places.close);
+    await flush();
+  }
+
+  Future<ProviderSubscription<MapSearchState>> watchMapOnly() async {
+    final map = _harness.container.listen(
+      mapSearchProvider,
+      (previous, next) {},
+    );
+    await flush();
+    return map;
+  }
+
+  Future<void> advance({required Duration by}) async {
+    _harness.time.advance(by: by);
+    await flush();
+  }
+
+  Future<MapSurfaceMimic> drawSurface({
+    ViewportScript viewport = const ViewportFromZoom(),
+  }) async {
+    final controller = _harness.read(mapSearchProvider.notifier);
+    final initial = switch (state.stage) {
+      MapDrawn(:final initial) => initial,
+      PlacingCamera() => fail('map not drawn'),
+    };
+    final map = MapSurfaceMimic(camera: initial)
+      ..viewport = viewport
+      ..connect(events: controller);
+    controller
+      ..created(handle: map)
+      ..cameraMoved(camera: initial)
+      ..cameraIdle();
+    await flush();
+    return map;
+  }
+
+  Future<void> moveTo({
+    required MapSurfaceMimic map,
+    required MapCamera camera,
+  }) async {
+    map.moveCamera(to: camera);
+    await flush();
+  }
+
+  void tap({required MarkerKey marker}) =>
+      _harness.read(mapSearchProvider.notifier).markerTapped(marker: marker);
+
+  Future<void> retry() async {
+    await _harness.read(mapSearchProvider.notifier).retry();
+    await flush();
+  }
+
+  Future<void> choose({required PlacePrediction prediction}) async {
+    await places.choose(prediction: prediction);
+    await flush();
+  }
+
+  static Future<void> flush() async {
+    for (var turn = 0; turn < 10; turn += 1) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
 }
