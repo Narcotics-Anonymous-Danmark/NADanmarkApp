@@ -9,8 +9,10 @@ pubspec.lock
 *.iml
 .idea/
 
-# Coverage
+# Coverage output (lcov, html), not the na_cli coverage sources
 coverage/
+!tool/na_cli/lib/src/coverage/
+!tool/na_cli/test/coverage/
 
 # Secrets and generated config
 env/release.json

@@ -1,0 +1,28 @@
+def mavenCentral = 'https://repo.maven.apache.org/maven2'
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def preferMirror = { RepositoryHandler repositories ->
+    repositories.withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url.toString().startsWith(mavenCentral)) {
+            repository.url = mirror
+        }
+    }
+}
+
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven {
+            name = 'MavenCentralMirror'
+            url = mirror
+        }
+        gradlePluginPortal()
+    }
+    preferMirror(settings.pluginManagement.repositories)
+    preferMirror(settings.dependencyResolutionManagement.repositories)
+    preferMirror(settings.buildscript.repositories)
+}
+
+allprojects { project ->
+    preferMirror(project.buildscript.repositories)
+    preferMirror(project.repositories)
+}

@@ -6,18 +6,16 @@ import 'package:na_cli/src/testing/test_options.dart';
 import 'package:na_cli/src/testing/test_tool.dart';
 import 'package:na_cli/src/workspace/workspace_member.dart';
 
-enum TestDirectory { present, absent }
-
 final class TestCandidate {
   const TestCandidate({
     required this.member,
     required this.manifest,
-    required this.testDirectory,
+    required this.taggedLevels,
   });
 
   final WorkspaceMember member;
   final PackageManifest manifest;
-  final TestDirectory testDirectory;
+  final Set<TestLevel> taggedLevels;
 
   TestTool get tool =>
       manifest.dependencies.contains('flutter') ||
@@ -83,7 +81,7 @@ final class TestPlan {
       )
       .expand(
         (final level) => candidates
-            .where((final c) => c.testDirectory == TestDirectory.present)
+            .where((final c) => c.taggedLevels.contains(level))
             .where(
               (final c) =>
                   _selection(candidate: c, filter: filter) ==

@@ -1,9 +1,9 @@
 import 'package:na_cli/src/check/package_manifest.dart';
 import 'package:na_cli/src/cli_context.dart';
 import 'package:na_cli/src/fs/file_text.dart';
-import 'package:na_cli/src/fs/path_status.dart';
 import 'package:na_cli/src/process/exit_code.dart';
 import 'package:na_cli/src/testing/bounded_pool.dart';
+import 'package:na_cli/src/testing/tagged_levels.dart';
 import 'package:na_cli/src/testing/test_job.dart';
 import 'package:na_cli/src/testing/test_plan.dart';
 import 'package:na_cli/src/testing/test_result.dart';
@@ -63,12 +63,9 @@ final class TestSession {
         TestCandidate(
           member: member,
           manifest: manifest,
-          testDirectory: switch (context.files.status(
-            path: member.testDirectory,
-          )) {
-            PathStatus.directory => TestDirectory.present,
-            PathStatus.file || PathStatus.missing => TestDirectory.absent,
-          },
+          taggedLevels: TaggedLevels(
+            context: context,
+          ).under(directory: member.testDirectory),
         ),
       ],
     };

@@ -147,6 +147,16 @@ void main() {
     });
   });
 
+  group('packages without tests at a level', () {
+    test('get no job', () async {
+      final fixture = _Fixture();
+
+      await fixture.cli(arguments: ['test', 'widget']);
+
+      expect(fixture.commands, ['flutter test --tags widget']);
+    });
+  });
+
   group('runner options', () {
     test('--file, --name and --update-goldens reach the runner', () async {
       final fixture = _Fixture();
@@ -321,54 +331,17 @@ const String _e2e =
 
 enum _Extra { none, patrolCoverage, untranslatedMessages }
 
+const String _unitTagged = "@Tags(['unit'])";
+
+const String _widgetTagged = "@Tags(['widget'])";
+
 final class _Fixture {
   factory _Fixture({
     List<ScriptedResponse> responses = const [],
     _Extra extra = _Extra.none,
   }) => _Fixture._(
     runner: ProcessRunnerMimic(responses: responses),
-    files: FileSystemMimic(
-      files: {
-        '/repo/pubspec.yaml': aRootPubspec(
-          members: const [
-            'app',
-            'packages/core/na_kernel',
-            'packages/core/na_design',
-            'packages/adapters/adapter_x',
-          ],
-        ),
-        appPubspecPath: aPubspec(
-          name: 'na_app',
-          dependencies: const ['flutter'],
-        ),
-        '/repo/packages/core/na_kernel/pubspec.yaml': aPubspec(
-          devDependencies: const ['build_runner'],
-        ),
-        '/repo/packages/core/na_kernel/test/a_test.dart': '',
-        '/repo/packages/core/na_design/pubspec.yaml': aPubspec(
-          name: 'na_design',
-          dependencies: const ['flutter'],
-        ),
-        '/repo/packages/core/na_design/test/w_test.dart': '',
-        '/repo/packages/adapters/adapter_x/pubspec.yaml': aPubspec(
-          name: 'adapter_x',
-          devDependencies: const ['pigeon'],
-        ),
-        '/repo/packages/adapters/adapter_x/pigeons/b_api.dart': '',
-        '/repo/packages/adapters/adapter_x/pigeons/a_api.dart': '',
-        '/repo/packages/adapters/adapter_x/pigeons/notes.txt': '',
-        ...switch (extra) {
-          _Extra.none => const {},
-          _Extra.patrolCoverage => const {
-            '/repo/app/coverage/patrol_lcov.info': 'SF:x',
-          },
-          _Extra.untranslatedMessages => const {
-            '/repo/packages/core/na_l10n/untranslated.json':
-                '{"da": ["hello"]}',
-          },
-        },
-      },
-    ),
+    files: _workspace(extra: extra),
   );
 
   factory _Fixture.failingWidgetTests() => _Fixture(
@@ -393,6 +366,49 @@ final class _Fixture {
   }) : _runner = runner,
        _files = files;
 
+  static FileSystemMimic _workspace({required _Extra extra}) => FileSystemMimic(
+    files: {
+      '/repo/pubspec.yaml': aRootPubspec(
+        members: const [
+          'app',
+          'packages/core/na_kernel',
+          'packages/core/na_design',
+          'packages/adapters/adapter_x',
+        ],
+      ),
+      appPubspecPath: aPubspec(
+        name: 'na_app',
+        dependencies: const ['flutter'],
+      ),
+      '/repo/packages/core/na_kernel/pubspec.yaml': aPubspec(
+        devDependencies: const ['build_runner'],
+      ),
+      '/repo/packages/core/na_kernel/test/a_test.dart': _unitTagged,
+      '/repo/packages/core/na_design/pubspec.yaml': aPubspec(
+        name: 'na_design',
+        dependencies: const ['flutter'],
+      ),
+      '/repo/packages/core/na_design/test/w_test.dart': _widgetTagged,
+      '/repo/packages/core/na_design/test/unit/u_test.dart': _unitTagged,
+      '/repo/packages/adapters/adapter_x/pubspec.yaml': aPubspec(
+        name: 'adapter_x',
+        devDependencies: const ['pigeon'],
+      ),
+      '/repo/packages/adapters/adapter_x/pigeons/b_api.dart': '',
+      '/repo/packages/adapters/adapter_x/pigeons/a_api.dart': '',
+      '/repo/packages/adapters/adapter_x/pigeons/notes.txt': '',
+      ...switch (extra) {
+        _Extra.none => const {},
+        _Extra.patrolCoverage => const {
+          '/repo/app/coverage/patrol_lcov.info': 'SF:x',
+        },
+        _Extra.untranslatedMessages => const {
+          '/repo/packages/core/na_l10n/untranslated.json': '{"da": ["hello"]}',
+        },
+      },
+    },
+  );
+
   final ProcessRunnerMimic _runner;
   final FileSystemMimic _files;
   final ConsoleMimic _console = ConsoleMimic();
@@ -414,7 +430,11 @@ final class _Fixture {
   Map<String, String> get files => _files.texts;
 
   Future<ExitCode> cli({required List<String> arguments}) => runCli(
-    context: aContext(files: _files, console: _console, processes: _runner),
+    context: aContext(
+      files: _files,
+      console: _console,
+      processes: _runner,
+    ),
     arguments: arguments,
   );
 }

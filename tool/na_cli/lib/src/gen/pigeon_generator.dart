@@ -32,6 +32,13 @@ final class PigeonGenerator {
           ),
         );
       }
+      await Shell(context: context).passThroughOrFail(
+        command: CommandLine.at(
+          executable: const Executable('dart'),
+          arguments: const ['format', '--line-length=80', 'lib'],
+          workingDirectory: member.directory,
+        ),
+      );
     }
   }
 

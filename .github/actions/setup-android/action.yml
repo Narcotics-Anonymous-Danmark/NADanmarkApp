@@ -2,7 +2,9 @@ name: Set up the Android SDK
 description: >
   Installs the Android command-line tools, platform, build tools (and, on
   request, the emulator and system image) at the versions pinned in
-  tool/toolchain.env, accepts the licences and configures the Gradle cache.
+  tool/toolchain.env, accepts the licences, configures the Gradle cache and
+  routes Maven Central downloads through Google's mirror, because
+  repo.maven.apache.org rate-limits (HTTP 429) runners with a cold cache.
   Run setup-toolchain first so JAVA_HOME points at the pinned JDK (actions/setup-java).
 
 inputs:
@@ -47,7 +49,7 @@ runs:
         set -euo pipefail
         read_pin() {
           local value
-          value=$(sed -n "s/^$1=//p" tool/toolchain.env | head -1)
+          value=$(sed -n "s/^$1=//p" tool/toolchain.env | head -1 | tr -d '"')
           if [ -z "$value" ]; then
             echo "::error file=tool/toolchain.env::$1 is not set"
             exit 1
@@ -100,3 +102,11 @@ runs:
       with:
         cache-read-only: ${{ github.event_name == 'pull_request' }}
         add-job-summary: on-failure
+
+    - name: Resolve Maven Central through Google's mirror
+      shell: bash
+      run: |
+        set -euo pipefail
+        init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        mkdir -p "$init_dir"
+        cp .github/gradle/maven-central-mirror.init.gradle "$init_dir/"

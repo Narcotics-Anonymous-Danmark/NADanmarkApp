@@ -25,12 +25,13 @@ void main() {
   });
 
   group('unit jobs', () {
-    test('run in every member with a test dir', () {
+    test('run in every member with unit tests', () {
       final fixture = _Fixture();
 
       expect(fixture.jobs.map((final j) => j.label), [
         'na_kernel:unit',
         'na_design:unit',
+        'adapter_y:unit',
       ]);
     });
 
@@ -54,6 +55,15 @@ void main() {
       final fixture = _Fixture(levels: const [TestLevel.widget]);
 
       expect(fixture.jobs.map((final j) => j.label), ['na_design:widget']);
+    });
+
+    test('widget jobs skip packages without widget tests', () {
+      final fixture = _Fixture(levels: const [TestLevel.widget]);
+
+      expect(
+        fixture.jobs.map((final j) => j.label),
+        isNot(contains('adapter_y:widget')),
+      );
     });
 
     test('acceptance and e2e are not per-package jobs', () {
@@ -226,7 +236,12 @@ final class _Fixture {
          candidates: [
            _candidate(name: 'na_kernel'),
            _candidate(name: 'na_design', deps: ['flutter']),
-           _candidate(name: 'na_lints', tests: TestDirectory.absent),
+           _candidate(name: 'na_lints', tagged: const {}),
+           _candidate(
+             name: 'adapter_y',
+             deps: ['flutter'],
+             tagged: const {TestLevel.unit},
+           ),
          ],
          levels: levels,
          filter: filter,
@@ -241,7 +256,7 @@ final class _Fixture {
   static TestCandidate _candidate({
     required final String name,
     final List<String> deps = const [],
-    final TestDirectory tests = TestDirectory.present,
+    final Set<TestLevel> tagged = const {TestLevel.unit, TestLevel.widget},
   }) => TestCandidate(
     member: WorkspaceMember(
       name: PackageName(name),
@@ -254,6 +269,6 @@ final class _Fixture {
                 )
                 as PackageManifestParsed)
             .manifest,
-    testDirectory: tests,
+    taggedLevels: tagged,
   );
 }
