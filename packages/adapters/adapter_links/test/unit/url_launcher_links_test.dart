@@ -2,78 +2,106 @@
 library;
 
 import 'package:adapter_links/adapter_links.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:na_ports/na_ports.dart';
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
+import '../support/url_launcher_mimic.dart';
+
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  group('open', () {
+    test('reports the launcher verdict', () async {
+      final fixture = _Fixture();
 
-  test('opens the uri externally and reports the launcher verdict', () async {
-    final launcher = _LauncherMimic(answer: true);
-    UrlLauncherPlatform.instance = launcher;
-    final uri = Uri.parse('mailto:app@nadanmark.dk');
-    expect(await const UrlLauncherLinks().open(uri: uri), LinkOpening.opened);
-    expect(launcher.launched, [uri.toString()]);
-    expect(launcher.modes, [PreferredLaunchMode.externalApplication]);
+      expect(await fixture.links.open(uri: _mail), LinkOpening.opened);
+    });
+
+    test('launches the uri', () async {
+      final fixture = _Fixture();
+
+      await fixture.links.open(uri: _mail);
+
+      expect(fixture.launched, [_mail.toString()]);
+    });
+
+    test('launches in an external application', () async {
+      final fixture = _Fixture();
+
+      await fixture.links.open(uri: _mail);
+
+      expect(fixture.modes, [PreferredLaunchMode.externalApplication]);
+    });
+
+    test('a refused launch reads as refused', () async {
+      final fixture = _Fixture(launch: UrlLaunchBehaviour.refuses);
+
+      expect(await fixture.links.open(uri: _web), LinkOpening.refused);
+    });
+
+    test('a platform error reads as refused', () async {
+      final fixture = _Fixture(launch: UrlLaunchBehaviour.throws);
+
+      expect(await fixture.links.open(uri: _web), LinkOpening.refused);
+    });
   });
 
-  test('opens a web page in the in-app browser view', () async {
-    final launcher = _LauncherMimic(answer: true);
-    UrlLauncherPlatform.instance = launcher;
-    final uri = Uri.parse('https://nadanmark.dk/event/x');
-    expect(
-      await const UrlLauncherLinks().openInApp(uri: uri),
-      LinkOpening.opened,
-    );
-    expect(launcher.launched, [uri.toString()]);
-    expect(launcher.modes, [PreferredLaunchMode.inAppBrowserView]);
+  group('openInApp', () {
+    test('reports the launcher verdict', () async {
+      final fixture = _Fixture();
+
+      expect(await fixture.links.openInApp(uri: _event), LinkOpening.opened);
+    });
+
+    test('launches the uri', () async {
+      final fixture = _Fixture();
+
+      await fixture.links.openInApp(uri: _event);
+
+      expect(fixture.launched, [_event.toString()]);
+    });
+
+    test('launches in the in-app browser view', () async {
+      final fixture = _Fixture();
+
+      await fixture.links.openInApp(uri: _event);
+
+      expect(fixture.modes, [PreferredLaunchMode.inAppBrowserView]);
+    });
   });
 
-  test('a refused launch and a platform error both read as refused', () async {
-    UrlLauncherPlatform.instance = _LauncherMimic(answer: false);
-    final uri = Uri.parse('https://na.org/');
-    expect(await const UrlLauncherLinks().open(uri: uri), LinkOpening.refused);
-    UrlLauncherPlatform.instance = _ThrowingLauncher();
-    expect(await const UrlLauncherLinks().open(uri: uri), LinkOpening.refused);
-  });
+  group('linksOverrides', () {
+    test('binds the port', () {
+      final container = ProviderContainer(overrides: linksOverrides());
+      addTearDown(container.dispose);
 
-  test('linksOverrides binds the port', () {
-    final container = ProviderContainer(overrides: linksOverrides());
-    addTearDown(container.dispose);
-    expect(container.read(externalLinksPortProvider), isA<UrlLauncherLinks>());
+      expect(
+        container.read(externalLinksPortProvider),
+        isA<UrlLauncherLinks>(),
+      );
+    });
   });
 }
 
-final class _LauncherMimic extends UrlLauncherPlatform
-    with MockPlatformInterfaceMixin {
-  _LauncherMimic({required this.answer});
+final Uri _mail = Uri.parse('mailto:app@nadanmark.dk');
+final Uri _event = Uri.parse('https://nadanmark.dk/event/x');
+final Uri _web = Uri.parse('https://na.org/');
 
-  final bool answer;
-  final List<String> launched = [];
-  final List<PreferredLaunchMode> modes = [];
-
-  @override
-  LinkDelegate? get linkDelegate => null;
-
-  @override
-  Future<bool> launchUrl(String url, LaunchOptions options) async {
-    launched.add(url);
-    modes.add(options.mode);
-    return answer;
+final class _Fixture {
+  factory _Fixture({UrlLaunchBehaviour launch = UrlLaunchBehaviour.accepts}) {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final launcher = UrlLauncherMimic(behaviour: launch);
+    UrlLauncherPlatform.instance = launcher;
+    return _Fixture._(launcher: launcher);
   }
-}
 
-final class _ThrowingLauncher extends UrlLauncherPlatform
-    with MockPlatformInterfaceMixin {
-  @override
-  LinkDelegate? get linkDelegate => null;
+  const _Fixture._({required UrlLauncherMimic launcher}) : _launcher = launcher;
 
-  @override
-  Future<bool> launchUrl(String url, LaunchOptions options) async =>
-      throw PlatformException(code: 'boom');
+  final UrlLauncherMimic _launcher;
+
+  UrlLauncherLinks get links => const UrlLauncherLinks();
+
+  List<String> get launched => _launcher.launched;
+
+  List<PreferredLaunchMode> get modes => _launcher.modes;
 }

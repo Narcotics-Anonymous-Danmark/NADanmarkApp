@@ -1,3 +1,4 @@
+export 'src/assets/empty_asset_bundle_mimic.dart';
 export 'src/assets/repo_asset_bundle.dart';
 export 'src/builders/bmlt_builders.dart';
 export 'src/builders/domain_builders.dart';
@@ -36,3 +37,4 @@ export 'src/time/fake_scheduler.dart';
 export 'src/time/fake_ticker.dart';
 export 'src/time/test_time.dart';
 export 'src/widgets/pump_feature.dart';
+export 'src/widgets/tap_recorder_mimic.dart';

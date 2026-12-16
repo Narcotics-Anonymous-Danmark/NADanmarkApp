@@ -10,6 +10,7 @@ void main() {
       final bus = BroadcastEventBus();
       addTearDown(bus.dispose);
       final received = bus.on<LanguageChanged>().take(1).toList();
+
       bus
         ..publish(
           event: const LegacyMigrationCompleted(
@@ -18,6 +19,7 @@ void main() {
           ),
         )
         ..publish(event: const LanguageChanged(language: Language.english));
+
       expect(
         (await received).map((event) => event.language),
         [Language.english],

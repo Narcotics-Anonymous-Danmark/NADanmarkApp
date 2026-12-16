@@ -13,112 +13,203 @@ import 'package:na_cli/src/crypto/signing_key.dart';
 import 'package:pointycastle/export.dart';
 import 'package:test/test.dart';
 
+import '../support/json_shapes.dart';
 import '../support/test_keys.dart';
 
 void main() {
-  const jwt = Jwt(signer: PointycastleSigner());
+  group('key reading', () {
+    test('parses RSA keys from PKCS#8 PEM', () {
+      expect(_Fixture.keyOf(pem: _Pem.rsaPkcs8), isA<RsaSigningKey>());
+    });
 
-  SigningKey keyOf(final String pem) =>
-      (const Pkcs8KeyReader().read(
-                pem: (const PemNormaliser().normalise(raw: pem) as PemAccepted)
-                    .document,
-              )
-              as SigningKeyParsed)
-          .key;
+    test('parses EC keys from SEC1 PEM', () {
+      expect(_Fixture.keyOf(pem: _Pem.ecSec1), isA<EcP256SigningKey>());
+    });
 
-  Map<String, Object?> segment(final String token, final int index) =>
-      jsonDecode(
-            utf8.decode(
-              base64Url.decode(base64Url.normalize(token.split('.')[index])),
-            ),
-          )
-          as Map<String, Object?>;
+    test('parses EC keys from PKCS#8 PEM', () {
+      expect(_Fixture.keyOf(pem: _Pem.ecPkcs8), isA<EcP256SigningKey>());
+    });
 
-  Uint8List signingInput(final String token) {
-    final parts = token.split('.');
-    return Uint8List.fromList(utf8.encode('${parts[0]}.${parts[1]}'));
-  }
+    test('reads the same EC key from SEC1 and PKCS#8', () {
+      expect(
+        _Fixture.ecScalarOf(pem: _Pem.ecSec1),
+        _Fixture.ecScalarOf(pem: _Pem.ecPkcs8),
+      );
+    });
 
-  Uint8List signature(final String token) =>
-      base64Url.decode(base64Url.normalize(token.split('.')[2]));
+    test('rejects a PEM whose body is not a key', () {
+      final bogus = PemDocument(
+        kind: PemKind.privateKey,
+        base64Body: base64Encode([1, 2, 3]),
+      );
 
-  test('parses RSA and EC keys from PKCS#8 and SEC1 PEM', () {
-    expect(keyOf(rsaPkcs8Pem), isA<RsaSigningKey>());
-    expect(keyOf(ecSec1Pem), isA<EcP256SigningKey>());
-    expect(keyOf(ecPkcs8Pem), isA<EcP256SigningKey>());
-    expect(
-      (keyOf(ecSec1Pem) as EcP256SigningKey).d,
-      (keyOf(ecPkcs8Pem) as EcP256SigningKey).d,
-    );
+      expect(
+        const Pkcs8KeyReader().read(pem: bogus),
+        isA<SigningKeyRejected>(),
+      );
+    });
   });
 
-  test('RS256 token verifies with the public key', () {
-    final key = keyOf(rsaPkcs8Pem) as RsaSigningKey;
-    final token = jwt.sign(
+  group('RS256', () {
+    test('has an RS256 header', () {
+      final fixture = _Fixture(pem: _Pem.rsaPkcs8);
+
+      expect(fixture.header, {'alg': 'RS256', 'typ': 'JWT'});
+    });
+
+    test('carries the claims', () {
+      final fixture = _Fixture(pem: _Pem.rsaPkcs8);
+
+      expect(fixture.claims['iss'], 'ci');
+    });
+
+    test('verifies with the public key', () {
+      final fixture = _Fixture(pem: _Pem.rsaPkcs8);
+
+      expect(fixture.verification, _Verification.valid);
+    });
+  });
+
+  group('ES256', () {
+    test('has an ES256 header with the key id', () {
+      final fixture = _Fixture(pem: _Pem.ecPkcs8);
+
+      expect(fixture.header, {'alg': 'ES256', 'typ': 'JWT', 'kid': 'KEY1'});
+    });
+
+    test('has a 64 byte P1363 signature', () {
+      final fixture = _Fixture(pem: _Pem.ecPkcs8);
+
+      expect(fixture.signature, hasLength(64));
+    });
+
+    test('verifies with the public key', () {
+      final fixture = _Fixture(pem: _Pem.ecPkcs8);
+
+      expect(fixture.verification, _Verification.valid);
+    });
+  });
+}
+
+enum _Pem { rsaPkcs8, ecSec1, ecPkcs8 }
+
+enum _Verification { valid, invalid }
+
+extension type const _Segment(String value) {
+  Uint8List get bytes => base64Url.decode(base64Url.normalize(value));
+
+  Map<String, Object?> get json =>
+      objectIn(value: jsonDecode(utf8.decode(bytes)));
+}
+
+final class _Fixture {
+  factory _Fixture({required _Pem pem}) {
+    final key = keyOf(pem: pem);
+    return _Fixture._(
       key: key,
-      hint: const NoKeyId(),
-      claims: const JwtClaimsDto(iss: 'ci', aud: 'x'),
+      token: const Jwt(signer: PointycastleSigner()).sign(
+        key: key,
+        hint: switch (key) {
+          RsaSigningKey() => const NoKeyId(),
+          EcP256SigningKey() => const KeyId(value: 'KEY1'),
+        },
+        claims: switch (key) {
+          RsaSigningKey() => const JwtClaimsDto(iss: 'ci', aud: 'x'),
+          EcP256SigningKey() => const JwtClaimsDto(aud: 'appstoreconnect-v1'),
+        },
+      ),
     );
-    expect(segment(token.value, 0), {'alg': 'RS256', 'typ': 'JWT'});
-    expect(segment(token.value, 1)['iss'], 'ci');
+  }
+
+  const _Fixture._({required SigningKey key, required SignedJwt token})
+    : _key = key,
+      _token = token;
+
+  final SigningKey _key;
+  final SignedJwt _token;
+
+  static SigningKey keyOf({required _Pem pem}) {
+    final normalised = const PemNormaliser().normalise(
+      raw: switch (pem) {
+        _Pem.rsaPkcs8 => rsaPkcs8Pem,
+        _Pem.ecSec1 => ecSec1Pem,
+        _Pem.ecPkcs8 => ecPkcs8Pem,
+      },
+    );
+    final document = switch (normalised) {
+      PemAccepted(:final document) => document,
+      PemRejected(:final reason) => throw StateError(reason),
+    };
+    return switch (const Pkcs8KeyReader().read(pem: document)) {
+      SigningKeyParsed(:final key) => key,
+      SigningKeyRejected(:final reason) => throw StateError(reason),
+    };
+  }
+
+  static BigInt ecScalarOf({required _Pem pem}) => switch (keyOf(pem: pem)) {
+    EcP256SigningKey(:final d) => d,
+    RsaSigningKey() => throw StateError('not an EC key'),
+  };
+
+  List<_Segment> get _segments => [
+    for (final part in _token.value.split('.')) _Segment(part),
+  ];
+
+  Map<String, Object?> get header => _segments[0].json;
+
+  Map<String, Object?> get claims => _segments[1].json;
+
+  Uint8List get signature => _segments[2].bytes;
+
+  _Verification get verification {
+    final input = Uint8List.fromList(
+      utf8.encode('${_segments[0].value}.${_segments[1].value}'),
+    );
+    return switch (_key) {
+      RsaSigningKey(:final modulus) => _verifyRsa(
+        modulus: modulus,
+        input: input,
+      ),
+      EcP256SigningKey(:final d) => _verifyEc(d: d, input: input),
+    };
+  }
+
+  _Verification _verifyRsa({
+    required BigInt modulus,
+    required Uint8List input,
+  }) {
     final verifier = RSASigner(SHA256Digest(), '0609608648016503040201')
       ..init(
         false,
         PublicKeyParameter<RSAPublicKey>(
-          RSAPublicKey(key.modulus, BigInt.from(65537)),
+          RSAPublicKey(modulus, BigInt.from(65537)),
         ),
       );
-    expect(
-      verifier.verifySignature(
-        signingInput(token.value),
-        RSASignature(signature(token.value)),
-      ),
-      isTrue,
-    );
-  });
+    return verifier.verifySignature(input, RSASignature(signature))
+        ? _Verification.valid
+        : _Verification.invalid;
+  }
 
-  test('ES256 token has a 64 byte P1363 signature that verifies', () {
-    final key = keyOf(ecPkcs8Pem) as EcP256SigningKey;
-    final token = jwt.sign(
-      key: key,
-      hint: const KeyId(value: 'KEY1'),
-      claims: const JwtClaimsDto(aud: 'appstoreconnect-v1'),
-    );
-    expect(segment(token.value, 0), {
-      'alg': 'ES256',
-      'typ': 'JWT',
-      'kid': 'KEY1',
-    });
-    final bytes = signature(token.value);
-    expect(bytes, hasLength(64));
+  _Verification _verifyEc({required BigInt d, required Uint8List input}) {
     final curve = ECCurve_secp256r1();
-    final publicPoint = curve.G * key.d;
     final verifier = ECDSASigner(SHA256Digest())
       ..init(
         false,
-        PublicKeyParameter<ECPublicKey>(ECPublicKey(publicPoint, curve)),
+        PublicKeyParameter<ECPublicKey>(ECPublicKey(curve.G * d, curve)),
       );
-    BigInt unsigned(final List<int> part) => part.fold(
-      BigInt.zero,
-      (final acc, final b) => (acc << 8) | BigInt.from(b),
-    );
-    expect(
-      verifier.verifySignature(
-        signingInput(token.value),
-        ECSignature(
-          unsigned(bytes.sublist(0, 32)),
-          unsigned(bytes.sublist(32)),
-        ),
-      ),
-      isTrue,
-    );
-  });
+    return verifier.verifySignature(
+          input,
+          ECSignature(
+            _unsigned(bytes: signature.sublist(0, 32)),
+            _unsigned(bytes: signature.sublist(32)),
+          ),
+        )
+        ? _Verification.valid
+        : _Verification.invalid;
+  }
 
-  test('rejects a PEM whose body is not a key', () {
-    final bogus = PemDocument(
-      kind: PemKind.privateKey,
-      base64Body: base64Encode([1, 2, 3]),
-    );
-    expect(const Pkcs8KeyReader().read(pem: bogus), isA<SigningKeyRejected>());
-  });
+  static BigInt _unsigned({required List<int> bytes}) => bytes.fold(
+    BigInt.zero,
+    (final acc, final b) => (acc << 8) | BigInt.from(b),
+  );
 }

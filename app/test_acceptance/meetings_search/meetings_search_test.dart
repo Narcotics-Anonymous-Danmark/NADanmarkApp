@@ -1,6 +1,7 @@
 @Tags(['acceptance'])
 library;
 
+import 'package:feature_shell/feature_shell.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:na_design/na_design.dart';
@@ -11,48 +12,35 @@ import 'package:na_testing/na_testing.dart';
 import '../support/meetings.dart';
 import '../support/pump_app.dart';
 
-const denmark = 'https://denmark.test/main_server/client_interface/json/';
-const openDescription =
-    'This meeting is open to addicts and non-addicts alike. All are welcome.';
-
 void main() {
   group('Requirement: BMLT endpoints', () {
     testWidgets('Empty object means no meetings', (tester) async {
-      final bmlt = bmltServing(municipalities: ['Aarhus'])
-        ..serve(endpoint: BmltEndpoint.meetings, reply: const BmltNoResults());
-      final app = await pumpMeetings(
+      await _Fixture.open(
         tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
+        municipalities: const ['Aarhus'],
+        replies: const [
+          _Reply(endpoint: BmltEndpoint.meetings, reply: BmltNoResults()),
+        ],
       );
-      addTearDown(app.dispose);
+
       expect(pageText('Nothing found'), findsOneWidget);
       expect(pageText('The meetings could not be loaded'), findsNothing);
     });
 
     testWidgets('Formats are fetched in both languages', (tester) async {
-      final bmlt = bmltServing(
+      final fixture = await _Fixture.open(
+        tester: tester,
         meetings: [aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus')],
       );
-      final app = await pumpMeetings(
-        tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
-      );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
-      expect(
-        bmlt
-            .requestsTo(endpoint: BmltEndpoint.formatsDanish)
-            .map((uri) => uri.toString()),
-        ['$denmark?switcher=GetFormats&lang_enum=da'],
-      );
-      expect(
-        bmlt
-            .requestsTo(endpoint: BmltEndpoint.formatsEnglish)
-            .map((uri) => uri.toString()),
-        ['$denmark?switcher=GetFormats&lang_enum=en'],
-      );
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish), [
+        Uri.parse('$_denmark?switcher=GetFormats&lang_enum=da'),
+      ]);
+      expect(fixture.requestsTo(endpoint: BmltEndpoint.formatsEnglish), [
+        Uri.parse('$_denmark?switcher=GetFormats&lang_enum=en'),
+      ]);
     });
   });
 
@@ -60,27 +48,27 @@ void main() {
     testWidgets('Municipalities are unique and Online is last', (
       tester,
     ) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmltServing(
-          municipalities: [
-            'Aarhus',
-            'Aarhus',
-            'København',
-            '',
-            'Online møde',
-            'Viborg.',
-          ],
-        ),
+        location: _listPage,
+        municipalities: const [
+          'Aarhus',
+          'Aarhus',
+          'København',
+          '',
+          'Online møde',
+          'Viborg.',
+        ],
       );
-      addTearDown(app.dispose);
-      final rows = ['Aarhus', 'København', 'Online'];
-      final tops = rows
-          .map(
-            (name) =>
-                tester.getTopLeft(find.byKey(Key('municipality-row-$name'))).dy,
-          )
-          .toList();
+
+      final tops = fixture.topsOf(
+        rows: const [
+          MunicipalityName('Aarhus'),
+          MunicipalityName('København'),
+          MunicipalityName('Online'),
+        ],
+      );
+
       expect(tops, List.of(tops)..sort());
       expect(
         find.byKey(const Key('municipality-row-Online møde')),
@@ -91,376 +79,307 @@ void main() {
     });
 
     testWidgets('Municipality meetings are filtered', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmltServing(
-          municipalities: ['Aarhus', 'København'],
-          meetings: [
-            aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus'),
-            aBmltMeetingDto(id: 2, weekday: 2, municipality: 'København'),
-          ],
-        ),
+        location: _listPage,
+        municipalities: const ['Aarhus', 'København'],
+        meetings: [
+          aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus'),
+          aBmltMeetingDto(id: 2, weekday: 2, municipality: 'København'),
+        ],
       );
-      addTearDown(app.dispose);
-      await openMunicipality(tester, 'Aarhus');
+
+      await fixture.visit(municipality: _aarhus);
       expect(pageText('Aarhus'), findsWidgets);
       expect(find.byKey(const Key('back-button')), findsOneWidget);
-      expect(sectionLabel(tester, 'monday'), 'Monday (1)');
-      await toggleDay(tester, 'monday');
-      expect(card(1), findsOneWidget);
-      expect(card(2), findsNothing);
+      expect(fixture.label(day: Weekday.monday), 'Monday (1)');
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(_Fixture.cardOf(id: const MeetingId(1)), findsOneWidget);
+      expect(_Fixture.cardOf(id: const MeetingId(2)), findsNothing);
     });
 
     testWidgets('Online groups all blank-like municipalities', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmltServing(
-          municipalities: ['Aarhus', ''],
-          meetings: [
-            aBmltMeetingDto(id: 1, weekday: 2, municipality: ''),
-            aBmltMeetingDto(id: 2, weekday: 2, municipality: 'Online møde'),
-            aBmltMeetingDto(id: 3, weekday: 2, municipality: 'Viborg online'),
-            aBmltMeetingDto(id: 4, weekday: 2, municipality: 'Viborg.'),
-            aBmltMeetingDto(id: 5, weekday: 2, municipality: 'Aarhus'),
-          ],
-        ),
+        location: _listPage,
+        municipalities: const ['Aarhus', ''],
+        meetings: [
+          aBmltMeetingDto(id: 1, weekday: 2, municipality: ''),
+          aBmltMeetingDto(id: 2, weekday: 2, municipality: 'Online møde'),
+          aBmltMeetingDto(id: 3, weekday: 2, municipality: 'Viborg online'),
+          aBmltMeetingDto(id: 4, weekday: 2, municipality: 'Viborg.'),
+          aBmltMeetingDto(id: 5, weekday: 2, municipality: 'Aarhus'),
+        ],
       );
-      addTearDown(app.dispose);
-      await openMunicipality(tester, 'Online');
-      expect(sectionLabel(tester, 'monday'), 'Monday (4)');
-      await toggleDay(tester, 'monday');
-      expect([1, 2, 3, 4].map((id) => card(id).evaluate().length), [
-        1,
-        1,
-        1,
-        1,
-      ]);
-      expect(card(5), findsNothing);
+
+      await fixture.visit(municipality: const MunicipalityName('Online'));
+      expect(fixture.label(day: Weekday.monday), 'Monday (4)');
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(
+        const [
+          MeetingId(1),
+          MeetingId(2),
+          MeetingId(3),
+          MeetingId(4),
+        ].map((id) => _Fixture.cardOf(id: id).evaluate().length),
+        [1, 1, 1, 1],
+      );
+      expect(_Fixture.cardOf(id: const MeetingId(5)), findsNothing);
     });
 
     testWidgets('Back returns to the municipality list', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmltServing(
-          municipalities: ['Aarhus'],
-          meetings: [
-            aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus'),
-          ],
-        ),
+        location: _listPage,
+        municipalities: const ['Aarhus'],
+        meetings: [aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus')],
       );
-      addTearDown(app.dispose);
-      await openMunicipality(tester, 'Aarhus');
-      await tester.tap(find.byKey(const Key('back-button')));
-      await tester.pumpAndSettle();
+
+      await fixture.visit(municipality: _aarhus);
+      await fixture.goBack();
+
       expect(pageText('Meetings'), findsOneWidget);
       expect(find.byKey(const Key('municipality-row-Aarhus')), findsOneWidget);
     });
 
     testWidgets('No municipalities', (tester) async {
-      final bmlt = BmltServerMimic()
-        ..serve(
-          endpoint: BmltEndpoint.municipalities,
-          reply: const BmltNoResults(),
-        );
-      final app = await pumpMeetings(tester: tester, bmlt: bmlt);
-      addTearDown(app.dispose);
+      await _Fixture.open(
+        tester: tester,
+        location: _listPage,
+        replies: const [
+          _Reply(
+            endpoint: BmltEndpoint.municipalities,
+            reply: BmltNoResults(),
+          ),
+        ],
+      );
+
       expect(pageText('Nothing found'), findsOneWidget);
-      expect(find.byKey(const Key('global-loading-bar')), findsNothing);
+      expect(_Fixture.loadingBar, findsNothing);
     });
 
     testWidgets('Failed request can be retried', (tester) async {
-      final bmlt = BmltServerMimic()
-        ..serve(
-          endpoint: BmltEndpoint.municipalities,
-          reply: const BmltUnreachable(),
-        );
-      final app = await pumpMeetings(tester: tester, bmlt: bmlt);
-      addTearDown(app.dispose);
+      final fixture = await _Fixture.open(
+        tester: tester,
+        location: _listPage,
+        replies: const [
+          _Reply(
+            endpoint: BmltEndpoint.municipalities,
+            reply: BmltUnreachable(),
+          ),
+        ],
+      );
       expect(pageText('The meetings could not be loaded'), findsOneWidget);
-      expect(find.byKey(const Key('global-loading-bar')), findsNothing);
-      bmlt.serve(
-        endpoint: BmltEndpoint.municipalities,
-        reply: BmltRows.municipalities(
-          municipalities: [aBmltMunicipalityDto(municipality: 'Aarhus')],
+      expect(_Fixture.loadingBar, findsNothing);
+      fixture.serve(
+        reply: _Reply(
+          endpoint: BmltEndpoint.municipalities,
+          reply: BmltRows.municipalities(
+            municipalities: [aBmltMunicipalityDto(municipality: 'Aarhus')],
+          ),
         ),
       );
-      await tester.tap(find.byKey(const Key('meetings-retry')));
-      await tester.pumpAndSettle();
+
+      await fixture.tap(key: const Key('meetings-retry'));
+
       expect(pageText('The meetings could not be loaded'), findsNothing);
       expect(find.byKey(const Key('municipality-row-Aarhus')), findsOneWidget);
-      expect(find.byKey(const Key('global-loading-bar')), findsNothing);
+      expect(_Fixture.loadingBar, findsNothing);
     });
 
     testWidgets('Previous municipality is not shown while loading', (
       tester,
     ) async {
-      final bmlt = bmltServing(
-        municipalities: ['Aarhus', 'København'],
+      final fixture = await _Fixture.open(
+        tester: tester,
+        location: _listPage,
+        municipalities: const ['Aarhus', 'København'],
         meetings: [
           aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus'),
           aBmltMeetingDto(id: 2, weekday: 3, municipality: 'København'),
         ],
       );
-      final app = await pumpMeetings(tester: tester, bmlt: bmlt);
-      addTearDown(app.dispose);
-      await openMunicipality(tester, 'Aarhus');
-      expect(sectionHeader('monday'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('back-button')));
-      await tester.pumpAndSettle();
-      final held = bmlt.hold(endpoint: BmltEndpoint.meetings);
-      await tester.tap(find.byKey(const Key('municipality-row-København')));
-      await tester.pump();
-      await tester.pump();
-      expect(sectionHeader('monday'), findsNothing);
-      expect(card(1), findsNothing);
+      await fixture.visit(municipality: _aarhus);
+      expect(_Fixture.section(day: Weekday.monday), findsOneWidget);
+      await fixture.goBack();
+      final held = fixture.hold(endpoint: BmltEndpoint.meetings);
+
+      await fixture.startOpening(
+        municipality: const MunicipalityName('København'),
+      );
+      expect(_Fixture.section(day: Weekday.monday), findsNothing);
+      expect(_Fixture.cardOf(id: const MeetingId(1)), findsNothing);
       held.release();
       await tester.pumpAndSettle();
-      expect(sectionHeader('tuesday'), findsOneWidget);
+
+      expect(_Fixture.section(day: Weekday.tuesday), findsOneWidget);
     });
   });
 
   group('Requirement: Weekday grouping and ordering', () {
     testWidgets('Monday first moves Sunday to the end', (tester) async {
-      final app = await pumpMeetings(
+      await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(id: 1, weekday: 1, municipality: 'Aarhus'),
-            aBmltMeetingDto(id: 2, weekday: 2, municipality: 'Aarhus'),
-          ],
-        ),
+        meetings: [
+          aBmltMeetingDto(id: 1, weekday: 1, municipality: 'Aarhus'),
+          aBmltMeetingDto(id: 2, weekday: 2, municipality: 'Aarhus'),
+        ],
       );
-      addTearDown(app.dispose);
+
       expect(
-        tester.getTopLeft(sectionHeader('monday')).dy,
-        lessThan(tester.getTopLeft(sectionHeader('sunday')).dy),
+        tester.getTopLeft(_Fixture.section(day: Weekday.monday)).dy,
+        lessThan(tester.getTopLeft(_Fixture.section(day: Weekday.sunday)).dy),
       );
     });
 
     testWidgets("Today's header is highlighted", (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        time: TestTime.copenhagen(startAt: anInstant(day: 9)),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(id: 1, weekday: 3, municipality: 'Aarhus'),
-            aBmltMeetingDto(id: 2, weekday: 4, municipality: 'Aarhus'),
-          ],
-        ),
+        today: _Today.wednesday,
+        meetings: [
+          aBmltMeetingDto(id: 1, weekday: 3, municipality: 'Aarhus'),
+          aBmltMeetingDto(id: 2, weekday: 4, municipality: 'Aarhus'),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(sectionLabel(tester, 'wednesday'), 'Wednesday (1)');
-      expect(sectionColour(tester, 'wednesday'), NaColors.light.secondary);
-      expect(sectionColour(tester, 'tuesday'), NaColors.light.primary);
+
+      expect(fixture.label(day: Weekday.wednesday), 'Wednesday (1)');
+      expect(
+        fixture.colourOf(day: Weekday.wednesday),
+        NaColors.light.secondary,
+      );
+      expect(fixture.colourOf(day: Weekday.tuesday), NaColors.light.primary);
     });
 
     testWidgets('One section open at a time', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus'),
-            aBmltMeetingDto(id: 2, weekday: 3, municipality: 'Aarhus'),
-          ],
-        ),
+        meetings: [
+          aBmltMeetingDto(id: 1, weekday: 2, municipality: 'Aarhus'),
+          aBmltMeetingDto(id: 2, weekday: 3, municipality: 'Aarhus'),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(card(1), findsNothing);
-      await toggleDay(tester, 'monday');
-      expect(card(1), findsOneWidget);
-      await toggleDay(tester, 'tuesday');
-      expect(card(2), findsOneWidget);
-      expect(card(1), findsNothing);
+      expect(_Fixture.cardOf(id: const MeetingId(1)), findsNothing);
+
+      await fixture.openDay(day: Weekday.monday);
+      expect(_Fixture.cardOf(id: const MeetingId(1)), findsOneWidget);
+      await fixture.openDay(day: Weekday.tuesday);
+
+      expect(_Fixture.cardOf(id: const MeetingId(2)), findsOneWidget);
+      expect(_Fixture.cardOf(id: const MeetingId(1)), findsNothing);
     });
   });
 
   group('Requirement: Day and hour filters', () {
-    List<BmltMeetingDto> fridayAndMonday() => [
-      aBmltMeetingDto(
-        id: 1,
-        weekday: 6,
-        startTime: '17:30:00',
-        municipality: 'Aarhus',
-      ),
-      aBmltMeetingDto(
-        id: 2,
-        weekday: 6,
-        startTime: '18:00:00',
-        municipality: 'Aarhus',
-      ),
-      aBmltMeetingDto(
-        id: 3,
-        weekday: 6,
-        startTime: '20:59:00',
-        municipality: 'Aarhus',
-      ),
-      aBmltMeetingDto(
-        id: 4,
-        weekday: 2,
-        startTime: '19:00:00',
-        municipality: 'Aarhus',
-      ),
-    ];
-
     testWidgets('Day filter keeps one section', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(meetings: fridayAndMonday()),
+        meetings: _Fixture.fridayAndMonday(),
       );
-      addTearDown(app.dispose);
-      expect(dayFilterValue(tester), 'All days');
-      await pickDays(
-        tester: tester,
-        toggle: const [Weekday.friday],
-        answer: SheetAnswer.confirm,
-      );
-      expect(sectionLabel(tester, 'friday'), 'Friday (3)');
-      expect(sectionHeader('monday'), findsNothing);
+      expect(fixture.dayFilter, 'All days');
+
+      await fixture.chooseDays(toggle: const [Weekday.friday]);
+
+      expect(fixture.label(day: Weekday.friday), 'Friday (3)');
+      expect(_Fixture.section(day: Weekday.monday), findsNothing);
     });
 
     testWidgets('Several days can be selected', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            ...fridayAndMonday(),
-            aBmltMeetingDto(id: 9, weekday: 4, municipality: 'Aarhus'),
-          ],
-        ),
+        meetings: [
+          ..._Fixture.fridayAndMonday(),
+          aBmltMeetingDto(id: 9, weekday: 4, municipality: 'Aarhus'),
+        ],
       );
-      addTearDown(app.dispose);
-      await pickDays(
-        tester: tester,
-        toggle: const [Weekday.monday, Weekday.friday],
-        answer: SheetAnswer.confirm,
-      );
-      expect(sectionLabel(tester, 'monday'), 'Monday (1)');
-      expect(sectionLabel(tester, 'friday'), 'Friday (3)');
-      expect(sectionHeader('wednesday'), findsNothing);
-      expect(dayFilterValue(tester), 'Monday, Friday');
+
+      await fixture.chooseDays(toggle: const [Weekday.monday, Weekday.friday]);
+
+      expect(fixture.label(day: Weekday.monday), 'Monday (1)');
+      expect(fixture.label(day: Weekday.friday), 'Friday (3)');
+      expect(_Fixture.section(day: Weekday.wednesday), findsNothing);
+      expect(fixture.dayFilter, 'Monday, Friday');
     });
 
     testWidgets('Unchecking every day shows all days', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(meetings: fridayAndMonday()),
+        meetings: _Fixture.fridayAndMonday(),
       );
-      addTearDown(app.dispose);
-      await pickDays(
-        tester: tester,
-        toggle: const [Weekday.friday],
-        answer: SheetAnswer.confirm,
-      );
-      await pickDays(
-        tester: tester,
-        toggle: const [Weekday.friday],
-        answer: SheetAnswer.confirm,
-      );
-      expect(sectionHeader('monday'), findsOneWidget);
-      expect(sectionHeader('friday'), findsOneWidget);
-      expect(dayFilterValue(tester), 'All days');
+
+      await fixture.chooseDays(toggle: const [Weekday.friday]);
+      await fixture.chooseDays(toggle: const [Weekday.friday]);
+
+      expect(_Fixture.section(day: Weekday.monday), findsOneWidget);
+      expect(_Fixture.section(day: Weekday.friday), findsOneWidget);
+      expect(fixture.dayFilter, 'All days');
     });
 
     testWidgets('Cancel keeps the selected days', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(meetings: fridayAndMonday()),
+        meetings: _Fixture.fridayAndMonday(),
       );
-      addTearDown(app.dispose);
-      await pickDays(
-        tester: tester,
-        toggle: const [Weekday.friday],
-        answer: SheetAnswer.confirm,
-      );
-      await pickDays(
-        tester: tester,
+
+      await fixture.chooseDays(toggle: const [Weekday.friday]);
+      await fixture.chooseDays(
         toggle: const [Weekday.monday],
         answer: SheetAnswer.cancel,
       );
-      expect(sectionHeader('monday'), findsNothing);
-      expect(sectionLabel(tester, 'friday'), 'Friday (3)');
-      expect(dayFilterValue(tester), 'Friday');
+
+      expect(_Fixture.section(day: Weekday.monday), findsNothing);
+      expect(fixture.label(day: Weekday.friday), 'Friday (3)');
+      expect(fixture.dayFilter, 'Friday');
     });
 
     testWidgets('Hour range shows its hours', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(meetings: fridayAndMonday()),
+        meetings: _Fixture.fridayAndMonday(),
       );
-      addTearDown(app.dispose);
-      expect(hourRangeLabel(tester), '00:00 – 23:59');
-      await nudgeThumb(
-        tester: tester,
-        label: 'Earliest start hour',
-        direction: NudgeDirection.up,
-        times: 18,
-      );
-      await nudgeThumb(
-        tester: tester,
-        label: 'Latest start hour',
-        direction: NudgeDirection.down,
-        times: 3,
-      );
-      expect(hourRangeLabel(tester), '18:00 – 20:59');
+      expect(fixture.hourRange, '00:00 – 23:59');
+
+      await fixture.narrowHoursToEvening();
+
+      expect(fixture.hourRange, '18:00 – 20:59');
     });
 
     testWidgets('Hour range filters by start hour', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(meetings: fridayAndMonday()),
+        meetings: _Fixture.fridayAndMonday(),
       );
-      addTearDown(app.dispose);
-      await nudgeThumb(
-        tester: tester,
-        label: 'Earliest start hour',
-        direction: NudgeDirection.up,
-        times: 18,
-      );
-      await nudgeThumb(
-        tester: tester,
-        label: 'Latest start hour',
-        direction: NudgeDirection.down,
-        times: 3,
-      );
-      app.container.time.advance(by: const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-      expect(sectionLabel(tester, 'friday'), 'Friday (2)');
-      expect(sectionLabel(tester, 'monday'), 'Monday (1)');
-      await toggleDay(tester, 'friday');
-      expect(card(1), findsNothing);
-      expect(card(2), findsOneWidget);
-      expect(card(3), findsOneWidget);
+
+      await fixture.narrowHoursToEvening();
+      await fixture.wait(by: const Duration(milliseconds: 350));
+      expect(fixture.label(day: Weekday.friday), 'Friday (2)');
+      expect(fixture.label(day: Weekday.monday), 'Monday (1)');
+      await fixture.openDay(day: Weekday.friday);
+
+      expect(_Fixture.cardOf(id: const MeetingId(1)), findsNothing);
+      expect(_Fixture.cardOf(id: const MeetingId(2)), findsOneWidget);
+      expect(_Fixture.cardOf(id: const MeetingId(3)), findsOneWidget);
     });
   });
 
   group('Requirement: Meeting times', () {
     testWidgets('End time is start plus duration', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              startTime: '19:00:00',
-              duration: '01:30:00',
-              municipality: 'Aarhus',
-            ),
-          ],
-        ),
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            startTime: '19:00:00',
+            duration: '01:30:00',
+            municipality: 'Aarhus',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
+
+      await fixture.openDay(day: Weekday.monday);
+
       expect(
         tester.widget<Text>(find.byKey(const Key('meeting-badge-1'))).data,
         'Monday 19:00 - 20:30',
@@ -469,107 +388,86 @@ void main() {
   });
 
   group('Requirement: Meeting card', () {
-    Future<AppHarness> pumpOne(
-      WidgetTester tester,
-      BmltMeetingDto meeting,
-    ) async {
-      final app = await pumpMeetings(
-        tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(meetings: [meeting]),
-      );
-      await toggleDay(tester, 'monday');
-      return app;
-    }
-
     testWidgets('Only present fields are rendered', (tester) async {
-      final app = await pumpOne(
-        tester,
-        aBmltMeetingDto(
-          id: 1,
-          weekday: 2,
-          municipality: 'Aarhus',
-          locationText: '',
-          street: 'Gade 1',
-          postalCode: '',
-          comments: '',
-        ),
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            locationText: '',
+            street: 'Gade 1',
+            postalCode: '',
+            comments: '',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(textsIn(tester, find.byKey(const Key('meeting-location-1'))), [
-        'Gade 1',
-        'Aarhus',
-      ]);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.location, ['Gade 1', 'Aarhus']);
     });
 
     testWidgets('Transit prefix is stripped', (tester) async {
-      final app = await pumpOne(
-        tester,
-        aBmltMeetingDto(
-          id: 1,
-          weekday: 2,
-          municipality: 'Aarhus',
-          busLines: 'Bus Lines#@-@#2A, 5C',
-        ),
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            busLines: 'Bus Lines#@-@#2A, 5C',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
+
+      await fixture.openDay(day: Weekday.monday);
+
       expect(inCard(1, find.text('Bus: 2A, 5C')), findsOneWidget);
     });
 
     testWidgets('Postal code is shown', (tester) async {
-      final app = await pumpOne(
-        tester,
-        aBmltMeetingDto(
-          id: 1,
-          weekday: 2,
-          municipality: 'Aarhus',
-          postalCode: '8000',
-        ),
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            postalCode: '8000',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(
-        textsIn(tester, find.byKey(const Key('meeting-location-1'))),
-        contains('8000'),
-      );
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.location, contains('8000'));
     });
   });
 
   group('Requirement: Temporarily closed rule', () {
-    Future<AppHarness> pumpClosed(
-      WidgetTester tester, {
-      required String formats,
-      required String virtualLink,
-    }) async {
-      final app = await pumpMeetings(
-        tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              municipality: 'Aarhus',
-              formats: formats,
-              sharedIds: '',
-              virtualLink: virtualLink,
-            ),
-          ],
-        ),
-      );
-      await toggleDay(tester, 'monday');
-      return app;
-    }
-
     testWidgets('TC without virtual link is closed', (tester) async {
-      final app = await pumpClosed(tester, formats: 'O,TC', virtualLink: '');
-      addTearDown(app.dispose);
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'O,TC',
+            sharedIds: '',
+            virtualLink: '',
+          ),
+        ],
+      );
+
+      await fixture.openDay(day: Weekday.monday);
+
       expect(
         tester
             .widget<Text>(
-              find.descendant(
-                of: find.byKey(const Key('meeting-closed-1')),
-                matching: find.byType(Text),
-              ),
+              find.descendant(of: _Fixture.closed, matching: find.byType(Text)),
             )
             .data,
         'Temporarily closed',
@@ -577,60 +475,59 @@ void main() {
     });
 
     testWidgets('TC with a virtual link is not closed', (tester) async {
-      final app = await pumpClosed(
-        tester,
-        formats: 'O,TC',
-        virtualLink: 'https://zoom.example/j/1',
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'O,TC',
+            sharedIds: '',
+            virtualLink: 'https://zoom.example/j/1',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(find.byKey(const Key('meeting-closed-1')), findsNothing);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(_Fixture.closed, findsNothing);
     });
 
     testWidgets('A key that only contains TC is not closed', (tester) async {
-      final app = await pumpClosed(tester, formats: 'O,ATC', virtualLink: '');
-      addTearDown(app.dispose);
-      expect(find.byKey(const Key('meeting-closed-1')), findsNothing);
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'O,ATC',
+            sharedIds: '',
+            virtualLink: '',
+          ),
+        ],
+      );
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(_Fixture.closed, findsNothing);
     });
   });
 
   group('Requirement: Meeting card actions', () {
-    Future<AppHarness> pumpActions(
-      WidgetTester tester, {
-      String formats = 'BT',
-      String virtualLink = '',
-      String phoneMeeting = '',
-    }) async {
-      final app = await pumpMeetings(
-        tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              municipality: 'Aarhus',
-              formats: formats,
-              sharedIds: '',
-              virtualLink: virtualLink,
-              phoneMeeting: phoneMeeting,
-              latitude: '56.15',
-              longitude: '10.2',
-            ),
-          ],
-        ),
-      );
-      await toggleDay(tester, 'monday');
-      return app;
-    }
-
     testWidgets('In-person meeting shows directions only', (tester) async {
-      final app = await pumpActions(tester);
-      addTearDown(app.dispose);
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [_Fixture.locatedMeeting()],
+      );
+      await fixture.openDay(day: Weekday.monday);
       expect(find.byKey(const Key('meeting-virtual-1')), findsNothing);
       expect(find.byKey(const Key('meeting-dial-in-1')), findsNothing);
-      await tester.tap(find.byKey(const Key('meeting-directions-1')));
-      await tester.pumpAndSettle();
-      expect(app.links.opened, [
+
+      await fixture.tap(key: const Key('meeting-directions-1'));
+
+      expect(fixture.openedLinks, [
         Uri.parse(
           'https://www.google.com/maps/search/?api=1&query=56.15,10.2',
         ),
@@ -640,141 +537,121 @@ void main() {
     testWidgets('Hybrid meeting shows directions and virtual link', (
       tester,
     ) async {
-      final app = await pumpActions(
-        tester,
-        formats: 'HY',
-        virtualLink: 'https://zoom.example/j/1',
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          _Fixture.locatedMeeting(
+            formats: 'HY',
+            virtualLink: 'https://zoom.example/j/1',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
+      await fixture.openDay(day: Weekday.monday);
       expect(find.byKey(const Key('meeting-directions-1')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('meeting-virtual-1')));
-      await tester.pumpAndSettle();
-      expect(app.links.opened, [Uri.parse('https://zoom.example/j/1')]);
+
+      await fixture.tap(key: const Key('meeting-virtual-1'));
+
+      expect(fixture.openedLinks, [Uri.parse('https://zoom.example/j/1')]);
     });
 
     testWidgets('Virtual meeting with phone number', (tester) async {
-      final app = await pumpActions(
-        tester,
-        virtualLink: 'https://zoom.example/j/1',
-        phoneMeeting: '+45 11 22 33 44',
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          _Fixture.locatedMeeting(
+            virtualLink: 'https://zoom.example/j/1',
+            phoneMeeting: '+45 11 22 33 44',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
+      await fixture.openDay(day: Weekday.monday);
       expect(find.byKey(const Key('meeting-directions-1')), findsNothing);
       expect(find.byKey(const Key('meeting-virtual-1')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('meeting-dial-in-1')));
-      await tester.pumpAndSettle();
-      expect(app.links.opened, [Uri(scheme: 'tel', path: '+45 11 22 33 44')]);
+
+      await fixture.tap(key: const Key('meeting-dial-in-1'));
+
+      expect(fixture.openedLinks, [
+        Uri(scheme: 'tel', path: '+45 11 22 33 44'),
+      ]);
     });
   });
 
   group('Requirement: Format definitions and cache', () {
-    final aarhusMeeting = aBmltMeetingDto(
-      id: 1,
-      weekday: 2,
-      municipality: 'Aarhus',
-      formats: 'ÅM',
-      sharedIds: '17',
-    );
-
     testWidgets('Fresh cache avoids the network', (tester) async {
-      final bmlt = bmltServing(meetings: [aarhusMeeting]);
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
-        storedValues: {
+        meetings: [_Fixture.openMeeting()],
+        stored: {
           ...inEnglish,
-          'meetingFormatsCache': formatsCache(
-            fetchedAt: anInstant(day: 7),
-          ),
+          'meetingFormatsCache': formatsCache(fetchedAt: anInstant(day: 7)),
         },
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
-      expect(chipLabels(tester, 1), ['Open']);
-      expect(bmlt.requestsTo(endpoint: BmltEndpoint.formatsDanish), isEmpty);
-      expect(bmlt.requestsTo(endpoint: BmltEndpoint.formatsEnglish), isEmpty);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Open']);
+      expect(fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish), isEmpty);
+      expect(
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsEnglish),
+        isEmpty,
+      );
     });
 
     testWidgets('Stale cache used when offline', (tester) async {
-      final bmlt = bmltServing(meetings: [aarhusMeeting])
-        ..serve(
-          endpoint: BmltEndpoint.formatsDanish,
-          reply: const BmltUnreachable(),
-        )
-        ..serve(
-          endpoint: BmltEndpoint.formatsEnglish,
-          reply: const BmltUnreachable(),
-        );
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
-        storedValues: {
+        meetings: [_Fixture.openMeeting()],
+        replies: _formatsOffline,
+        stored: {
           ...inEnglish,
           'meetingFormatsCache': formatsCache(fetchedAt: anInstant(day: 2)),
         },
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
-      expect(chipLabels(tester, 1), ['Open']);
-      expect(bmlt.requestsTo(endpoint: BmltEndpoint.formatsDanish), isNotEmpty);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Open']);
+      expect(
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish),
+        isNotEmpty,
+      );
     });
 
     testWidgets('Failure allows retry after a minute', (tester) async {
-      final bmlt =
-          bmltServing(
-              municipalities: ['Aarhus'],
-              meetings: [aarhusMeeting],
-            )
-            ..serve(
-              endpoint: BmltEndpoint.formatsDanish,
-              reply: const BmltUnreachable(),
-            )
-            ..serve(
-              endpoint: BmltEndpoint.formatsEnglish,
-              reply: const BmltUnreachable(),
-            );
-      final app = await pumpMeetings(tester: tester, bmlt: bmlt);
-      addTearDown(app.dispose);
-      await openMunicipality(tester, 'Aarhus');
-      await toggleDay(tester, 'monday');
-      expect(chipLabels(tester, 1), ['ÅM']);
+      final fixture = await _Fixture.open(
+        tester: tester,
+        location: _listPage,
+        municipalities: const ['Aarhus'],
+        meetings: [_Fixture.openMeeting()],
+        replies: _formatsOffline,
+      );
+
+      await fixture.openAarhusOnMonday();
+      expect(fixture.chips, ['ÅM']);
       expect(
-        bmlt.requestsTo(endpoint: BmltEndpoint.formatsDanish),
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish),
         hasLength(1),
       );
-      await tester.tap(find.byKey(const Key('back-button')));
-      await tester.pumpAndSettle();
-      await openMunicipality(tester, 'Aarhus');
-      await toggleDay(tester, 'monday');
+      await fixture.goBack();
+      await fixture.openAarhusOnMonday();
       expect(
-        bmlt.requestsTo(endpoint: BmltEndpoint.formatsDanish),
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish),
         hasLength(1),
       );
-      app.container.time.advance(by: const Duration(seconds: 61));
-      bmlt
-        ..serve(
-          endpoint: BmltEndpoint.formatsDanish,
-          reply: BmltRows.formats(formats: recordedDanishFormatDtos()),
-        )
-        ..serve(
-          endpoint: BmltEndpoint.formatsEnglish,
-          reply: BmltRows.formats(formats: recordedEnglishFormatDtos()),
-        );
-      await tester.tap(find.byKey(const Key('back-button')));
-      await tester.pumpAndSettle();
-      await openMunicipality(tester, 'Aarhus');
-      await toggleDay(tester, 'monday');
+      fixture.serveRecordedFormatsAfter(by: const Duration(seconds: 61));
+      await fixture.goBack();
+      await fixture.openAarhusOnMonday();
+
       expect(
-        bmlt.requestsTo(endpoint: BmltEndpoint.formatsDanish),
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish),
         hasLength(2),
       );
-      expect(chipLabels(tester, 1), ['Open']);
+      expect(fixture.chips, ['Open']);
     });
 
     testWidgets('Concurrent meetings share one fetch', (tester) async {
-      final bmlt = bmltServing(
+      final fixture = await _Fixture.open(
+        tester: tester,
         meetings: List.generate(
           20,
           (index) => aBmltMeetingDto(
@@ -786,209 +663,183 @@ void main() {
           ),
         ),
       );
-      final app = await pumpMeetings(
-        tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
-      );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
+
+      await fixture.openDay(day: Weekday.monday);
+
       expect(
-        bmlt.requestsTo(endpoint: BmltEndpoint.formatsDanish),
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsDanish),
         hasLength(1),
       );
       expect(
-        bmlt.requestsTo(endpoint: BmltEndpoint.formatsEnglish),
+        fixture.requestsTo(endpoint: BmltEndpoint.formatsEnglish),
         hasLength(1),
       );
     });
   });
 
   group('Requirement: Format category and display language', () {
-    Future<AppHarness> pumpFormats(
-      WidgetTester tester, {
-      required String formats,
-      required String sharedIds,
-      required Map<String, String> storedValues,
-    }) async {
-      final app = await pumpMeetings(
-        tester: tester,
-        location: municipalityPath('Aarhus'),
-        storedValues: storedValues,
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              municipality: 'Aarhus',
-              formats: formats,
-              sharedIds: sharedIds,
-            ),
-          ],
-        ),
-      );
-      await tester.tap(find.byKey(const Key('meeting-section-monday')));
-      await tester.pumpAndSettle();
-      return app;
-    }
-
     testWidgets('Danish names in Danish', (tester) async {
-      final app = await pumpFormats(
-        tester,
-        formats: 'ÅM',
-        sharedIds: '17',
-        storedValues: const {},
+      final fixture = await _Fixture.open(
+        tester: tester,
+        stored: const {},
+        meetings: [_Fixture.openMeeting()],
       );
-      addTearDown(app.dispose);
-      expect(chipLabels(tester, 1), ['Åben Møde']);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Åben Møde']);
     });
 
     testWidgets('English names in English', (tester) async {
-      final app = await pumpFormats(
-        tester,
-        formats: 'ÅM',
-        sharedIds: '17',
-        storedValues: inEnglish,
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [_Fixture.openMeeting()],
       );
-      addTearDown(app.dispose);
-      expect(chipLabels(tester, 1), ['Open']);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Open']);
     });
 
     testWidgets('Category mapping', (tester) async {
-      final app = await pumpFormats(
-        tester,
-        formats: 'HV',
-        sharedIds: '33',
-        storedValues: inEnglish,
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'HV',
+            sharedIds: '33',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(chipLabels(tester, 1), ['Wheelchair']);
-      expect(chipColour(tester, 'WC'), darkChipColour);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Wheelchair']);
+      expect(fixture.colourOfChip(key: const FormatKey('WC')), darkChipColour);
     });
   });
 
   group("Requirement: Resolving a meeting's formats", () {
     testWidgets('Danish meeting resolves by shared id', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        storedValues: const {},
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              municipality: 'Aarhus',
-              formats: 'O,TC',
-              sharedIds: '17,54',
-            ),
-          ],
-        ),
+        stored: const {},
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'O,TC',
+            sharedIds: '17,54',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
-      expect(chipLabels(tester, 1), ['Åben Møde', 'Ingen Dyr']);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Åben Møde', 'Ingen Dyr']);
     });
 
     testWidgets('Unknown key is shown raw', (tester) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              municipality: 'Aarhus',
-              formats: 'XYZ',
-              sharedIds: '',
-            ),
-          ],
-        ),
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'XYZ',
+            sharedIds: '',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
-      expect(chipLabels(tester, 1), ['XYZ']);
-      expect(chipColour(tester, 'XYZ'), darkChipColour);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['XYZ']);
+      expect(
+        fixture.colourOfChip(key: const FormatKey('XYZ')),
+        darkChipColour,
+      );
     });
 
     testWidgets("Formats in one category keep the meeting's order", (
       tester,
     ) async {
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        location: municipalityPath('Aarhus'),
-        storedValues: const {},
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              municipality: 'Aarhus',
-              formats: 'T,TR,LI',
-              sharedIds: '',
-            ),
-          ],
-        ),
+        stored: const {},
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'T,TR,LI',
+            sharedIds: '',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
-      expect(chipLabels(tester, 1), ['Trin', 'Tradition', 'Litteratur']);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Trin', 'Tradition', 'Litteratur']);
     });
 
     testWidgets('Ambiguous lower-case key is not guessed', (tester) async {
-      final bmlt =
-          bmltServing(
-              meetings: [
-                aBmltMeetingDto(
-                  id: 1,
-                  weekday: 2,
-                  municipality: 'Aarhus',
-                  formats: 'se',
-                  sharedIds: '',
-                ),
-              ],
-            )
-            ..serve(
-              endpoint: BmltEndpoint.formatsDanish,
-              reply: BmltRows.formats(
-                formats: [
-                  aBmltFormatDto(id: 90, key: 'Se', name: 'Seniorer'),
-                  aBmltFormatDto(id: 91, key: 'SE', name: 'Svensk'),
-                ],
-              ),
-            )
-            ..serve(
-              endpoint: BmltEndpoint.formatsEnglish,
-              reply: const BmltRows(rows: []),
-            );
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'se',
+            sharedIds: '',
+          ),
+        ],
+        replies: [
+          _Reply(
+            endpoint: BmltEndpoint.formatsDanish,
+            reply: BmltRows.formats(
+              formats: [
+                aBmltFormatDto(id: 90, key: 'Se', name: 'Seniorer'),
+                aBmltFormatDto(id: 91, key: 'SE', name: 'Svensk'),
+              ],
+            ),
+          ),
+          const _Reply(
+            endpoint: BmltEndpoint.formatsEnglish,
+            reply: BmltRows(rows: []),
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
-      expect(chipLabels(tester, 1), ['se']);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['se']);
     });
   });
 
   group('Requirement: Formats popover', () {
     testWidgets('Popover lists formats with descriptions', (tester) async {
-      final bmlt =
-          bmltServing(
-            meetings: [
-              aBmltMeetingDto(
-                id: 1,
-                weekday: 2,
-                name: 'Håb i Aarhus',
-                municipality: 'Aarhus',
-                formats: 'O,TC',
-                sharedIds: '',
-                rootServerUri: 'https://tomato.example/main_server',
-              ),
-            ],
-          )..serve(
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            name: 'Håb i Aarhus',
+            municipality: 'Aarhus',
+            formats: 'O,TC',
+            sharedIds: '',
+            rootServerUri: 'https://tomato.example/main_server',
+          ),
+        ],
+        replies: [
+          _Reply(
             endpoint: BmltEndpoint.formatsEnglish,
             reply: BmltRows.formats(
               formats: [
@@ -1003,104 +854,339 @@ void main() {
                 ),
               ],
             ),
-          );
-      final app = await pumpMeetings(
-        tester: tester,
-        bmlt: bmlt,
-        location: municipalityPath('Aarhus'),
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      await toggleDay(tester, 'monday');
+      await fixture.openDay(day: Weekday.monday);
+
       await openFormats(tester, 1);
       expect(inPopover(find.text('Meeting formats')), findsOneWidget);
       expect(inPopover(find.text('Håb i Aarhus')), findsOneWidget);
-      expect(textsIn(tester, find.byKey(const Key('format-row-TC'))), [
+      expect(fixture.formatRow(key: const FormatKey('TC')), [
         'TC',
         'Temporarily Closed',
         'This meeting is closed for now.',
       ]);
-      expect(textsIn(tester, find.byKey(const Key('format-row-O'))), [
+      expect(fixture.formatRow(key: const FormatKey('O')), [
         'O',
         'Open',
-        openDescription,
+        _openDescription,
       ]);
-      await tester.tap(find.byKey(const Key('formats-popover-close')));
-      await tester.pumpAndSettle();
+      await fixture.tap(key: const Key('formats-popover-close'));
+
       expect(find.byKey(const Key('formats-popover')), findsNothing);
     });
   });
 
   group('Requirement: Loading states', () {
     testWidgets('Loader text while searching', (tester) async {
-      final bmlt = bmltServing(municipalities: ['Aarhus']);
-      final held = bmlt.hold(endpoint: BmltEndpoint.municipalities);
-      final app = await pumpMeetings(
+      final fixture = await _Fixture.open(
         tester: tester,
-        bmlt: bmlt,
-        location: '/home',
+        location: const RoutePath('/home'),
+        municipalities: const ['Aarhus'],
+        held: const [BmltEndpoint.municipalities],
       );
-      addTearDown(app.dispose);
-      await openMenu(tester);
-      await tester.tap(find.byKey(const Key('menu-meetings')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(
-        tester
-            .widget<NaIndeterminateBar>(
-              find.byKey(const Key('global-loading-bar')),
-            )
-            .statusText,
-        'Finding meetings…',
-      );
-      held.release();
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('global-loading-bar')), findsNothing);
+
+      await fixture.startOpeningMeetingsFromMenu();
+      expect(fixture.loadingStatus, 'Finding meetings…');
+      await fixture.releaseHeld();
+
+      expect(_Fixture.loadingBar, findsNothing);
     });
   });
 
   group('Requirement: Content that stays Danish (localisation)', () {
-    Future<AppHarness> pumpEnglishFormats(
-      WidgetTester tester, {
-      required String formats,
-      required String sharedIds,
-    }) async {
-      final app = await pumpMeetings(
-        tester: tester,
-        location: municipalityPath('Aarhus'),
-        bmlt: bmltServing(
-          meetings: [
-            aBmltMeetingDto(
-              id: 1,
-              weekday: 2,
-              municipality: 'Aarhus',
-              formats: formats,
-              sharedIds: sharedIds,
-            ),
-          ],
-        ),
-      );
-      await toggleDay(tester, 'monday');
-      return app;
-    }
-
     testWidgets('Formats follow the UI language', (tester) async {
-      final app = await pumpEnglishFormats(
-        tester,
-        formats: 'BFID',
-        sharedIds: '14',
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'BFID',
+            sharedIds: '14',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(chipLabels(tester, 1), ['Just for Today']);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Just for Today']);
     });
 
     testWidgets('Danish-only format in English', (tester) async {
-      final app = await pumpEnglishFormats(
-        tester,
-        formats: 'ST',
-        sharedIds: '55',
+      final fixture = await _Fixture.open(
+        tester: tester,
+        meetings: [
+          aBmltMeetingDto(
+            id: 1,
+            weekday: 2,
+            municipality: 'Aarhus',
+            formats: 'ST',
+            sharedIds: '55',
+          ),
+        ],
       );
-      addTearDown(app.dispose);
-      expect(chipLabels(tester, 1), ['Stempelmøde']);
+
+      await fixture.openDay(day: Weekday.monday);
+
+      expect(fixture.chips, ['Stempelmøde']);
     });
   });
+}
+
+const String _denmark =
+    'https://denmark.test/main_server/client_interface/json/';
+
+const String _openDescription =
+    'This meeting is open to addicts and non-addicts alike. All are welcome.';
+
+const RoutePath _listPage = RoutePath('/listfull');
+
+const MunicipalityName _aarhus = MunicipalityName('Aarhus');
+
+const List<_Reply> _formatsOffline = [
+  _Reply(endpoint: BmltEndpoint.formatsDanish, reply: BmltUnreachable()),
+  _Reply(endpoint: BmltEndpoint.formatsEnglish, reply: BmltUnreachable()),
+];
+
+enum _Today { usual, wednesday }
+
+final class _Reply {
+  const _Reply({required this.endpoint, required this.reply});
+
+  final BmltEndpoint endpoint;
+  final BmltReply reply;
+}
+
+final class _Fixture {
+  const _Fixture._({
+    required WidgetTester tester,
+    required AppHarness app,
+    required BmltServerMimic bmlt,
+    required List<BmltHeld> held,
+  }) : _tester = tester,
+       _app = app,
+       _bmlt = bmlt,
+       _held = held;
+
+  final WidgetTester _tester;
+  final AppHarness _app;
+  final BmltServerMimic _bmlt;
+  final List<BmltHeld> _held;
+
+  static Future<_Fixture> open({
+    required WidgetTester tester,
+    RoutePath location = const RoutePath('/listfull/Aarhus'),
+    List<BmltMeetingDto> meetings = const [],
+    List<String> municipalities = const [],
+    List<_Reply> replies = const [],
+    List<BmltEndpoint> held = const [],
+    Map<String, String> stored = inEnglish,
+    _Today today = _Today.usual,
+  }) async {
+    final bmlt = bmltServing(
+      meetings: meetings,
+      municipalities: municipalities,
+    );
+    for (final reply in replies) {
+      bmlt.serve(endpoint: reply.endpoint, reply: reply.reply);
+    }
+    final holds = List<BmltHeld>.unmodifiable(
+      held.map((endpoint) => bmlt.hold(endpoint: endpoint)),
+    );
+    final app = await pumpMeetings(
+      tester: tester,
+      bmlt: bmlt,
+      location: location.value,
+      storedValues: stored,
+      time: switch (today) {
+        _Today.usual => TestTime.copenhagen(startAt: anInstant()),
+        _Today.wednesday => TestTime.copenhagen(startAt: anInstant(day: 9)),
+      },
+    );
+    addTearDown(app.dispose);
+    return _Fixture._(tester: tester, app: app, bmlt: bmlt, held: holds);
+  }
+
+  static Finder get loadingBar => find.byKey(const Key('global-loading-bar'));
+
+  static Finder get closed => find.byKey(const Key('meeting-closed-1'));
+
+  static Finder section({required Weekday day}) => sectionHeader(day.name);
+
+  static Finder cardOf({required MeetingId id}) => card(id.value);
+
+  static List<BmltMeetingDto> fridayAndMonday() => [
+    aBmltMeetingDto(
+      id: 1,
+      weekday: 6,
+      startTime: '17:30:00',
+      municipality: 'Aarhus',
+    ),
+    aBmltMeetingDto(
+      id: 2,
+      weekday: 6,
+      startTime: '18:00:00',
+      municipality: 'Aarhus',
+    ),
+    aBmltMeetingDto(
+      id: 3,
+      weekday: 6,
+      startTime: '20:59:00',
+      municipality: 'Aarhus',
+    ),
+    aBmltMeetingDto(
+      id: 4,
+      weekday: 2,
+      startTime: '19:00:00',
+      municipality: 'Aarhus',
+    ),
+  ];
+
+  static BmltMeetingDto openMeeting() => aBmltMeetingDto(
+    id: 1,
+    weekday: 2,
+    municipality: 'Aarhus',
+    formats: 'ÅM',
+    sharedIds: '17',
+  );
+
+  static BmltMeetingDto locatedMeeting({
+    String formats = 'BT',
+    String virtualLink = '',
+    String phoneMeeting = '',
+  }) => aBmltMeetingDto(
+    id: 1,
+    weekday: 2,
+    municipality: 'Aarhus',
+    formats: formats,
+    sharedIds: '',
+    virtualLink: virtualLink,
+    phoneMeeting: phoneMeeting,
+    latitude: '56.15',
+    longitude: '10.2',
+  );
+
+  List<String> get chips => chipLabels(_tester, 1);
+
+  List<String> get location =>
+      textsIn(_tester, find.byKey(const Key('meeting-location-1')));
+
+  List<Uri> get openedLinks => _app.links.opened;
+
+  String get dayFilter => dayFilterValue(_tester);
+
+  String get hourRange => hourRangeLabel(_tester);
+
+  String get loadingStatus =>
+      _tester.widget<NaIndeterminateBar>(_Fixture.loadingBar).statusText;
+
+  List<Uri> requestsTo({required BmltEndpoint endpoint}) =>
+      _bmlt.requestsTo(endpoint: endpoint);
+
+  String label({required Weekday day}) => sectionLabel(_tester, day.name);
+
+  Color colourOf({required Weekday day}) => sectionColour(_tester, day.name);
+
+  Color colourOfChip({required FormatKey key}) =>
+      chipColour(_tester, key.value);
+
+  List<String> formatRow({required FormatKey key}) =>
+      textsIn(_tester, find.byKey(Key('format-row-${key.value}')));
+
+  List<double> topsOf({required List<MunicipalityName> rows}) =>
+      List.unmodifiable(
+        rows.map(
+          (name) => _tester
+              .getTopLeft(find.byKey(Key('municipality-row-${name.value}')))
+              .dy,
+        ),
+      );
+
+  BmltHeld hold({required BmltEndpoint endpoint}) =>
+      _bmlt.hold(endpoint: endpoint);
+
+  void serve({required _Reply reply}) =>
+      _bmlt.serve(endpoint: reply.endpoint, reply: reply.reply);
+
+  void serveRecordedFormatsAfter({required Duration by}) {
+    advance(by: by);
+    _bmlt
+      ..serve(
+        endpoint: BmltEndpoint.formatsDanish,
+        reply: BmltRows.formats(formats: recordedDanishFormatDtos()),
+      )
+      ..serve(
+        endpoint: BmltEndpoint.formatsEnglish,
+        reply: BmltRows.formats(formats: recordedEnglishFormatDtos()),
+      );
+  }
+
+  void advance({required Duration by}) => _app.container.time.advance(by: by);
+
+  Future<void> releaseHeld() async {
+    for (final gate in _held) {
+      gate.release();
+    }
+    await _tester.pumpAndSettle();
+  }
+
+  Future<void> wait({required Duration by}) async {
+    advance(by: by);
+    await _tester.pumpAndSettle();
+  }
+
+  Future<void> tap({required Key key}) async {
+    await _tester.tap(find.byKey(key));
+    await _tester.pumpAndSettle();
+  }
+
+  Future<void> goBack() => tap(key: const Key('back-button'));
+
+  Future<void> openDay({required Weekday day}) => toggleDay(_tester, day.name);
+
+  Future<void> visit({required MunicipalityName municipality}) =>
+      openMunicipality(_tester, municipality.value);
+
+  Future<void> openAarhusOnMonday() async {
+    await visit(municipality: _aarhus);
+    await openDay(day: Weekday.monday);
+  }
+
+  Future<void> startOpening({required MunicipalityName municipality}) async {
+    await _tester.tap(
+      find.byKey(Key('municipality-row-${municipality.value}')),
+    );
+    await _tester.pump();
+    await _tester.pump();
+  }
+
+  Future<void> chooseDays({
+    required List<Weekday> toggle,
+    SheetAnswer answer = SheetAnswer.confirm,
+  }) => pickDays(tester: _tester, toggle: toggle, answer: answer);
+
+  Future<void> narrowHoursToEvening() async {
+    await nudgeThumb(
+      tester: _tester,
+      label: 'Earliest start hour',
+      direction: NudgeDirection.up,
+      times: 18,
+    );
+    await nudgeThumb(
+      tester: _tester,
+      label: 'Latest start hour',
+      direction: NudgeDirection.down,
+      times: 3,
+    );
+  }
+
+  Future<void> startOpeningMeetingsFromMenu() async {
+    await openMenu(_tester);
+    await _tester.tap(find.byKey(const Key('menu-meetings')));
+    await _tester.pump();
+    await _tester.pump(const Duration(milliseconds: 300));
+  }
 }

@@ -8,129 +8,186 @@ import 'package:na_design/na_design.dart';
 import 'package:na_kernel/na_kernel.dart';
 import 'package:na_testing/na_testing.dart';
 
-final MeetingIds twoMeetings = MeetingIds(
-  ids: const [MeetingId(1), MeetingId(2)],
-);
-
-TestContainer detailsHarness() {
-  final harness = TestContainer.build();
-  addTearDown(harness.dispose);
-  harness.meetingSearch.meetings = Ok(
-    value: [
-      aMeeting(id: 1, weekday: Weekday.monday),
-      aMeeting(id: 2, weekday: Weekday.friday),
-      aMeeting(id: 3, weekday: Weekday.friday),
-    ],
-  );
-  return harness;
-}
-
-Future<void> openDetails(WidgetTester tester, TestContainer harness) async {
-  await pumpFeature(
-    tester: tester,
-    harness: harness,
-    child: Builder(
-      builder: (context) => GestureDetector(
-        key: const Key('open'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () =>
-            showMeetingDetails(context: context, meetings: twoMeetings),
-        child: const SizedBox.expand(),
-      ),
-    ),
-  );
-  await tester.tap(find.byKey(const Key('open')));
-  await tester.pumpAndSettle();
-}
-
-Finder get details => find.byKey(const Key('meeting-details'));
-
 void main() {
   setUpAll(loadNaFonts);
 
-  testWidgets('shows one card per meeting in the returned order', (
-    tester,
-  ) async {
-    final harness = detailsHarness();
-    await openDetails(tester, harness);
-    expect(harness.meetingSearch.byIdQueries, [twoMeetings.ids]);
-    expect(
-      tester
-          .widgetList<MeetingCard>(find.byType(MeetingCard))
-          .map((card) => card.meeting.id),
-      const [MeetingId(1), MeetingId(2)],
-    );
-    expect(find.text('Mødedetaljer'), findsOneWidget);
-    await expectAccessible(tester);
-    await expectGolden(finder: details, name: 'meeting_details_loaded');
+  group('loading the meetings', () {
+    testWidgets('shows one card per meeting in the returned order', (
+      tester,
+    ) async {
+      final fixture = _Fixture(tester: tester);
+
+      await fixture.openDetails();
+
+      expect(fixture.queriedIds, [_twoMeetings.ids]);
+      expect(fixture.shownMeetingIds, const [MeetingId(1), MeetingId(2)]);
+      expect(find.text('Mødedetaljer'), findsOneWidget);
+      await expectAccessible(tester);
+      await expectGolden(finder: _details, name: 'meeting_details_loaded');
+    });
+
+    testWidgets('shows a spinner and the loading bar while fetching', (
+      tester,
+    ) async {
+      final fixture = _Fixture(tester: tester)..holdMeetings();
+
+      await fixture.startOpeningDetails();
+
+      expect(find.byType(MeetingCard), findsNothing);
+      expect(fixture.busyStarted, [BusyActivity.findingMeetings]);
+      expect(
+        find.descendant(of: _details, matching: find.byType(NaSpinner)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('shows the meetings once fetching completes', (tester) async {
+      final fixture = _Fixture(tester: tester);
+      final gate = fixture.holdMeetings();
+      await fixture.startOpeningDetails();
+
+      gate.open();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MeetingCard), findsNWidgets(2));
+      expect(fixture.busyEnded, [BusyActivity.findingMeetings]);
+    });
   });
 
-  testWidgets('shows a spinner and the loading bar while fetching', (
-    tester,
-  ) async {
-    final harness = detailsHarness();
-    final gate = harness.meetingSearch.holdById();
+  group('failure', () {
+    testWidgets('shows the error', (tester) async {
+      final fixture = _Fixture(tester: tester, fetch: _Fetch.failsOnce);
+
+      await fixture.openDetails();
+
+      expect(find.text('Møderne kunne ikke hentes'), findsOneWidget);
+      await expectAccessible(tester);
+      await expectGolden(finder: _details, name: 'meeting_details_error');
+    });
+
+    testWidgets('a failure can be retried', (tester) async {
+      final fixture = _Fixture(tester: tester, fetch: _Fetch.failsOnce);
+      await fixture.openDetails();
+
+      await fixture.tapButton(key: const Key('meeting-details-retry'));
+
+      expect(find.byType(MeetingCard), findsNWidgets(2));
+    });
+  });
+
+  group('closing', () {
+    testWidgets('close dismisses the modal', (tester) async {
+      final fixture = _Fixture(tester: tester);
+      await fixture.openDetails();
+
+      await fixture.tapButton(key: const Key('meeting-details-close'));
+
+      expect(_details, findsNothing);
+    });
+  });
+
+  group('MeetingIds', () {
+    test('compare by value', () {
+      final same = MeetingIds(ids: const [MeetingId(1), MeetingId(2)]);
+
+      expect(_twoMeetings, same);
+      expect(_twoMeetings.hashCode, same.hashCode);
+      expect(_twoMeetings, isNot(MeetingIds(ids: const [MeetingId(2)])));
+    });
+
+    test('print their ids', () {
+      expect(_twoMeetings.toString(), 'MeetingIds(1,2)');
+    });
+  });
+}
+
+final MeetingIds _twoMeetings = MeetingIds(
+  ids: const [MeetingId(1), MeetingId(2)],
+);
+
+final Finder _details = find.byKey(const Key('meeting-details'));
+
+enum _Fetch { succeeds, failsOnce }
+
+final class _Fixture {
+  factory _Fixture({
+    required WidgetTester tester,
+    _Fetch fetch = _Fetch.succeeds,
+  }) {
+    final harness = TestContainer.build();
+    addTearDown(harness.dispose);
+    harness.meetingSearch.meetings = Ok(
+      value: [
+        aMeeting(id: 1, weekday: Weekday.monday),
+        aMeeting(id: 2, weekday: Weekday.friday),
+        aMeeting(id: 3, weekday: Weekday.friday),
+      ],
+    );
+    switch (fetch) {
+      case _Fetch.succeeds:
+        break;
+      case _Fetch.failsOnce:
+        harness.meetingSearch.queueById(
+          result: const Err(error: NetworkFailure(detail: 'offline')),
+        );
+    }
+    return _Fixture._(tester: tester, harness: harness);
+  }
+
+  const _Fixture._({
+    required WidgetTester tester,
+    required TestContainer harness,
+  }) : _tester = tester,
+       _harness = harness;
+
+  static const Key _open = Key('open');
+
+  final WidgetTester _tester;
+  final TestContainer _harness;
+
+  List<List<MeetingId>> get queriedIds => _harness.meetingSearch.byIdQueries;
+
+  Iterable<MeetingId> get shownMeetingIds => _tester
+      .widgetList<MeetingCard>(find.byType(MeetingCard))
+      .map((card) => card.meeting.id);
+
+  Iterable<BusyActivity> get busyStarted =>
+      _harness.events.recordedOf<BusyStarted>().map((event) => event.activity);
+
+  Iterable<BusyActivity> get busyEnded =>
+      _harness.events.recordedOf<BusyEnded>().map((event) => event.activity);
+
+  PortGate holdMeetings() => _harness.meetingSearch.holdById();
+
+  Future<void> openDetails() async {
+    await _tapOpen();
+    await _tester.pumpAndSettle();
+  }
+
+  Future<void> startOpeningDetails() async {
+    await _tapOpen();
+    await _tester.pump(const Duration(milliseconds: 300));
+  }
+
+  Future<void> tapButton({required Key key}) async {
+    await _tester.tap(find.byKey(key));
+    await _tester.pumpAndSettle();
+  }
+
+  Future<void> _tapOpen() async {
     await pumpFeature(
-      tester: tester,
-      harness: harness,
+      tester: _tester,
+      harness: _harness,
       child: Builder(
         builder: (context) => GestureDetector(
-          key: const Key('open'),
+          key: _open,
           behavior: HitTestBehavior.opaque,
           onTap: () =>
-              showMeetingDetails(context: context, meetings: twoMeetings),
+              showMeetingDetails(context: context, meetings: _twoMeetings),
           child: const SizedBox.expand(),
         ),
       ),
     );
-    await tester.tap(find.byKey(const Key('open')));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(MeetingCard), findsNothing);
-    expect(
-      harness.events.recordedOf<BusyStarted>().map((e) => e.activity),
-      [BusyActivity.findingMeetings],
-    );
-    expect(
-      find.descendant(of: details, matching: find.byType(NaSpinner)),
-      findsOneWidget,
-    );
-    gate.open();
-    await tester.pumpAndSettle();
-    expect(find.byType(MeetingCard), findsNWidgets(2));
-    expect(
-      harness.events.recordedOf<BusyEnded>().map((e) => e.activity),
-      [BusyActivity.findingMeetings],
-    );
-  });
-
-  testWidgets('a failure can be retried', (tester) async {
-    final harness = detailsHarness();
-    harness.meetingSearch.queueById(
-      result: const Err(error: NetworkFailure(detail: 'offline')),
-    );
-    await openDetails(tester, harness);
-    expect(find.text('Møderne kunne ikke hentes'), findsOneWidget);
-    await expectAccessible(tester);
-    await expectGolden(finder: details, name: 'meeting_details_error');
-    await tester.tap(find.byKey(const Key('meeting-details-retry')));
-    await tester.pumpAndSettle();
-    expect(find.byType(MeetingCard), findsNWidgets(2));
-  });
-
-  testWidgets('close dismisses the modal', (tester) async {
-    await openDetails(tester, detailsHarness());
-    await tester.tap(find.byKey(const Key('meeting-details-close')));
-    await tester.pumpAndSettle();
-    expect(details, findsNothing);
-  });
-
-  test('ids compare by value', () {
-    expect(twoMeetings, MeetingIds(ids: const [MeetingId(1), MeetingId(2)]));
-    expect(
-      twoMeetings.hashCode,
-      MeetingIds(ids: const [MeetingId(1), MeetingId(2)]).hashCode,
-    );
-    expect(twoMeetings, isNot(MeetingIds(ids: const [MeetingId(2)])));
-    expect(twoMeetings.toString(), 'MeetingIds(1,2)');
-  });
+    await _tester.tap(find.byKey(_open));
+  }
 }

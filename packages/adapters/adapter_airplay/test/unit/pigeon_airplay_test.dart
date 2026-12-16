@@ -5,105 +5,151 @@ import 'dart:async';
 
 import 'package:adapter_airplay/adapter_airplay.dart';
 import 'package:adapter_airplay/src/generated/airplay_api.g.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:na_kernel/na_kernel.dart';
 
-enum NativeAnswer { succeed, fail }
-
-final class NativeAirPlay extends AirPlayHostApi {
-  NativeAirPlay({required this.route, required this.answer});
-
-  AirPlayRouteMessage route;
-  NativeAnswer answer;
-  int chooses = 0;
-
-  @override
-  Future<AirPlayRouteMessage> current() async => switch (answer) {
-    NativeAnswer.succeed => route,
-    NativeAnswer.fail => throw PlatformException(code: 'route'),
-  };
-
-  @override
-  Future<void> choose() async {
-    chooses += 1;
-    switch (answer) {
-      case NativeAnswer.fail:
-        throw PlatformException(code: 'no_view');
-      case NativeAnswer.succeed:
-        return;
-    }
-  }
-}
-
-AirPlayRouteMessage aRoute({bool airplay = false}) =>
-    AirPlayRouteMessage(airplay: airplay, routeName: 'Speaker');
-
-({
-  PigeonAirPlay port,
-  NativeAirPlay native,
-  StreamController<AirPlayRouteMessage> events,
-})
-rig({NativeAnswer answer = NativeAnswer.succeed}) {
-  final native = NativeAirPlay(route: aRoute(), answer: answer);
-  final events = StreamController<AirPlayRouteMessage>.broadcast();
-  addTearDown(events.close);
-  return (
-    port: PigeonAirPlay(host: native, events: events.stream),
-    native: native,
-    events: events,
-  );
-}
+import '../support/airplay_host_api_mimic.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  group('current', () {
+    test('the speaker is the local output', () async {
+      final fixture = _Fixture();
 
-  test('the current route', () async {
-    final setup = rig();
-    expect(await setup.port.current(), const LocalOutput());
-    setup.native.route = aRoute(airplay: true);
-    expect(await setup.port.current(), const AirPlayOutput());
+      expect(await fixture.port.current(), const LocalOutput());
+    });
+
+    test('an AirPlay route is the AirPlay output', () async {
+      final fixture = _Fixture(output: AirPlayOutputKind.airPlay);
+
+      expect(await fixture.port.current(), const AirPlayOutput());
+    });
+
+    test('a failing read is the local output', () async {
+      final fixture = _Fixture(answer: AirPlayHostAnswer.fail);
+
+      expect(await fixture.port.current(), const LocalOutput());
+    });
   });
 
-  test('a failing read is the local output', () async {
-    final setup = rig(answer: NativeAnswer.fail);
-    expect(await setup.port.current(), const LocalOutput());
+  group('routes', () {
+    test('route changes stream as routes', () async {
+      final fixture = _Fixture();
+      final routes = fixture.collectRoutes();
+
+      fixture
+        ..emit(output: AirPlayOutputKind.airPlay)
+        ..emit(output: AirPlayOutputKind.speaker);
+      await pumpEventQueue();
+
+      expect(routes, [const AirPlayOutput(), const LocalOutput()]);
+    });
   });
 
-  test('route changes stream as routes', () async {
-    final setup = rig();
-    final routes = <AirPlayRoute>[];
-    setup.port.routes.listen(routes.add);
-    setup.events
-      ..add(aRoute(airplay: true))
-      ..add(aRoute());
-    await pumpEventQueue();
-    expect(routes, [const AirPlayOutput(), const LocalOutput()]);
+  group('choose', () {
+    test('opens the picker', () async {
+      final fixture = _Fixture();
+
+      await fixture.port.choose();
+
+      expect(fixture.chooses, 1);
+    });
+
+    test('swallows failures', () async {
+      final fixture = _Fixture(answer: AirPlayHostAnswer.fail);
+
+      await fixture.port.choose();
+
+      expect(fixture.chooses, 1);
+    });
   });
 
-  test('choose opens the picker and swallows failures', () async {
-    final setup = rig();
-    await setup.port.choose();
-    setup.native.answer = NativeAnswer.fail;
-    await setup.port.choose();
-    expect(setup.native.chooses, 2);
+  group('without the plugin', () {
+    test('AirPlay is unsupported', () async {
+      final fixture = _Fixture.withoutPlugin();
+
+      expect(await fixture.port.current(), const AirPlayUnsupported());
+    });
+
+    test('choose does nothing', () async {
+      final fixture = _Fixture.withoutPlugin();
+
+      await fixture.port.choose();
+
+      expect(fixture.chooses, 0);
+    });
   });
 
-  test('without the plugin AirPlay is unsupported', () async {
-    final port = PigeonAirPlay(
-      host: AirPlayHostApi(),
-      events: const Stream.empty(),
+  group('NoAirPlay', () {
+    test('is unsupported', () async {
+      expect(await const NoAirPlay().current(), const AirPlayUnsupported());
+    });
+
+    test('streams no routes', () async {
+      expect(await const NoAirPlay().routes.isEmpty, isTrue);
+    });
+
+    test('choose does nothing', () async {
+      await const NoAirPlay().choose();
+    });
+  });
+
+  group('airPlayOverrides', () {
+    test('bind the port on iOS', () {
+      expect(airPlayOverrides(platform: AirPlayPlatform.ios), hasLength(1));
+    });
+
+    test('bind the port on other platforms', () {
+      expect(airPlayOverrides(platform: AirPlayPlatform.other), hasLength(1));
+    });
+  });
+}
+
+final class _Fixture {
+  factory _Fixture({
+    AirPlayOutputKind output = AirPlayOutputKind.speaker,
+    AirPlayHostAnswer answer = AirPlayHostAnswer.succeed,
+  }) {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final events = StreamController<AirPlayRouteMessage>.broadcast();
+    addTearDown(events.close);
+    final native = AirPlayHostApiMimic(output: output, answer: answer);
+    return _Fixture._(
+      port: PigeonAirPlay(host: native, events: events.stream),
+      events: events,
+      picks: native.picks,
     );
-    expect(await port.current(), const AirPlayUnsupported());
-    await port.choose();
-  });
+  }
 
-  test('other platforms bind NoAirPlay', () async {
-    const none = NoAirPlay();
-    expect(await none.current(), const AirPlayUnsupported());
-    expect(await none.routes.isEmpty, isTrue);
-    await none.choose();
-    expect(airPlayOverrides(platform: AirPlayPlatform.ios), hasLength(1));
-    expect(airPlayOverrides(platform: AirPlayPlatform.other), hasLength(1));
-  });
+  factory _Fixture.withoutPlugin() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    return _Fixture._(
+      port: PigeonAirPlay(
+        host: AirPlayHostApi(),
+        events: const Stream.empty(),
+      ),
+      events: StreamController<AirPlayRouteMessage>(),
+      picks: const [],
+    );
+  }
+
+  const _Fixture._({
+    required this.port,
+    required StreamController<AirPlayRouteMessage> events,
+    required List<AirPlayHostAnswer> picks,
+  }) : _events = events,
+       _picks = picks;
+
+  final PigeonAirPlay port;
+  final StreamController<AirPlayRouteMessage> _events;
+  final List<AirPlayHostAnswer> _picks;
+
+  int get chooses => _picks.length;
+
+  List<AirPlayRoute> collectRoutes() {
+    final routes = <AirPlayRoute>[];
+    port.routes.listen(routes.add);
+    return routes;
+  }
+
+  void emit({required AirPlayOutputKind output}) => _events.add(output.message);
 }

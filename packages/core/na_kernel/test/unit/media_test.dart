@@ -7,19 +7,35 @@ import 'package:test/test.dart';
 import '../support/media.dart';
 
 void main() {
-  group('Playlist model', () {
-    test('duration label parsing', () {
+  group('duration labels', () {
+    test('minutes and seconds parse', () {
       expect(const DurationLabel('8:10').length, lengthOf(490.seconds));
-      expect(const DurationLabel('1:02:03').length, lengthOf(3723.seconds));
-      expect(const DurationLabel('13:53:58').length, lengthOf(50038.seconds));
-      expect(const DurationLabel('abc').length, const UnknownLength());
-      expect(const DurationLabel('').length, const UnknownLength());
-      expect(const DurationLabel('1:2:3:4').length, const UnknownLength());
-      expect(const DurationLabel('0:00').length, const UnknownLength());
     });
 
-    test('tracks are found by index and by id', () {
+    test('hours, minutes and seconds parse', () {
+      expect(const DurationLabel('1:02:03').length, lengthOf(3723.seconds));
+    });
+
+    test('long books parse', () {
+      expect(const DurationLabel('13:53:58').length, lengthOf(50038.seconds));
+    });
+
+    test('malformed labels are an unknown length', () {
+      for (final label in const [
+        DurationLabel('abc'),
+        DurationLabel(''),
+        DurationLabel('1:2:3:4'),
+        DurationLabel('0:00'),
+      ]) {
+        expect(label.length, const UnknownLength());
+      }
+    });
+  });
+
+  group('Playlist model', () {
+    test('tracks are found by index', () {
       final book = aBook(chapters: const ChapterCount(3));
+
       expect(
         book.trackAt(index: const TrackIndex(2)),
         isA<FoundTrack>().having(
@@ -28,8 +44,18 @@ void main() {
           book.tracks[2],
         ),
       );
+    });
+
+    test('an index outside the playlist finds no track', () {
+      final book = aBook(chapters: const ChapterCount(3));
+
       expect(book.trackAt(index: const TrackIndex(3)), isA<NoTrackAt>());
       expect(book.trackAt(index: const TrackIndex(-1)), isA<NoTrackAt>());
+    });
+
+    test('tracks are found by id', () {
+      final book = aBook(chapters: const ChapterCount(3));
+
       expect(
         book.trackWithId(id: book.tracks[1].id),
         isA<FoundTrack>().having(
@@ -38,60 +64,81 @@ void main() {
           const TrackIndex(1),
         ),
       );
+    });
+
+    test('an unknown id finds no track', () {
+      final book = aBook(chapters: const ChapterCount(3));
+
       expect(
         book.trackWithId(id: const TrackId('gone')),
         isA<NoTrackAt>(),
       );
     });
 
-    test('previous and next exist only inside the playlist', () {
+    test('the first track has no previous', () {
       final book = aBook(chapters: const ChapterCount(3));
+
       expect(
         book.previousOf(index: const TrackIndex(0)),
         Neighbour.unavailable,
       );
+    });
+
+    test('a middle track has a previous and a next', () {
+      final book = aBook(chapters: const ChapterCount(3));
+
       expect(book.previousOf(index: const TrackIndex(1)), Neighbour.available);
       expect(book.nextOf(index: const TrackIndex(1)), Neighbour.available);
+    });
+
+    test('the last track has no next', () {
+      final book = aBook(chapters: const ChapterCount(3));
+
       expect(book.nextOf(index: const TrackIndex(2)), Neighbour.unavailable);
     });
 
     test('playlists compare by value', () {
       expect(aBook(), aBook());
       expect(aBook().hashCode, aBook().hashCode);
-      expect(aBook(), isNot(aBook(chapters: const ChapterCount(2))));
-      expect(aBook().toString(), 'MediaPlaylist(book basic-text)');
     });
 
-    test('lengths keep whole seconds and treat zero as unknown', () {
+    test('playlists with other chapters differ', () {
+      expect(aBook(), isNot(aBook(chapters: const ChapterCount(2))));
+    });
+
+    test('playlists describe their kind and id', () {
+      expect(aBook().toString(), 'MediaPlaylist(book basic-text)');
+    });
+  });
+
+  group('lengths', () {
+    test('keep whole seconds', () {
       expect(
         MediaLength.of(duration: const Duration(milliseconds: 490900)),
         lengthOf(490.seconds),
       );
+    });
+
+    test('treat zero as unknown', () {
       expect(MediaLength.of(duration: Duration.zero), const UnknownLength());
+    });
+
+    test('an unknown length is zero', () {
       expect(const UnknownLength().orZero, Duration.zero);
     });
   });
 
   group('Play semantics', () {
-    TrackStart start({
-      required ResumeState resume,
-      StartRequest request = const ContinueListening(),
-    }) => TrackStart.resolve(
-      playlist: aBook(),
-      resume: resume,
-      request: request,
-    );
-
     test('continue a book', () {
       expect(
-        start(resume: ResumeAt(point: aPoint())),
+        _start(resume: ResumeAt(point: aPoint())),
         TrackStart(index: const TrackIndex(4), position: 120.seconds),
       );
     });
 
     test('explicit other chapter starts at zero', () {
       expect(
-        start(
+        _start(
           resume: ResumeAt(point: aPoint()),
           request: const StartTrack(index: TrackIndex(6)),
         ),
@@ -101,7 +148,7 @@ void main() {
 
     test('explicit resume chapter keeps the position', () {
       expect(
-        start(
+        _start(
           resume: ResumeAt(point: aPoint()),
           request: const StartTrack(index: TrackIndex(4)),
         ),
@@ -111,7 +158,7 @@ void main() {
 
     test('tiny resume position is dropped', () {
       expect(
-        start(
+        _start(
           resume: ResumeAt(point: aPoint(position: 2.seconds)),
         ),
         const TrackStart(index: TrackIndex(4), position: Duration.zero),
@@ -120,7 +167,7 @@ void main() {
 
     test('stale resume track is found by id', () {
       expect(
-        start(
+        _start(
           resume: ResumeAt(
             point: aPoint(
               trackIndex: const TrackIndex(3),
@@ -134,7 +181,7 @@ void main() {
 
     test('a resume track that no longer exists starts the playlist', () {
       expect(
-        start(
+        _start(
           resume: ResumeAt(
             point: aPoint(
               trackIndex: const TrackIndex(3),
@@ -148,47 +195,61 @@ void main() {
 
     test('no resume point starts at the first track', () {
       expect(
-        start(resume: const NotStarted()),
+        _start(resume: const NotStarted()),
         const TrackStart(index: TrackIndex(0), position: Duration.zero),
       );
     });
   });
 
   group('Player state', () {
-    PlayerActive active({MediaLength length = const UnknownLength()}) =>
-        PlayerActive(
-          playlist: aBook(),
-          trackIndex: const TrackIndex(1),
-          status: ActiveStatus.playing,
-          position: 100.seconds,
-          length: length,
-        );
-
-    test('seek is clamped', () {
+    test('seek is clamped below the length', () {
       expect(
-        active(length: lengthOf(300.seconds)).clampSeek(target: 400.seconds),
+        _active(length: lengthOf(300.seconds)).clampSeek(target: 400.seconds),
         299.seconds,
       );
-      expect(active().clampSeek(target: (-5).seconds), Duration.zero);
-      expect(active().clampSeek(target: 400.seconds), 400.seconds);
     });
 
-    test('copies change one field', () {
-      final state = active();
+    test('seek is clamped at zero', () {
+      expect(_active().clampSeek(target: (-5).seconds), Duration.zero);
+    });
+
+    test('seek is not clamped without a length', () {
+      expect(_active().clampSeek(target: 400.seconds), 400.seconds);
+    });
+
+    test('a status copy changes the status', () {
       expect(
-        state.withStatus(status: ActiveStatus.paused).status,
+        _active().withStatus(status: ActiveStatus.paused).status,
         ActiveStatus.paused,
       );
-      expect(state.withPosition(position: 5.seconds).position, 5.seconds);
+    });
+
+    test('a position copy changes the position', () {
+      expect(_active().withPosition(position: 5.seconds).position, 5.seconds);
+    });
+
+    test('a length copy changes the length', () {
       expect(
-        state.withLength(length: lengthOf(9.seconds)).length,
+        _active().withLength(length: lengthOf(9.seconds)).length,
         lengthOf(9.seconds),
       );
-      expect(state.track, aBook().tracks[1]);
-      expect(state, active());
-      expect(state.hashCode, active().hashCode);
+    });
+
+    test('the active track is the one at the track index', () {
+      expect(_active().track, aBook().tracks[1]);
+    });
+
+    test('active states compare by value', () {
+      expect(_active(), _active());
+      expect(_active().hashCode, _active().hashCode);
+    });
+
+    test('idle states compare by value', () {
       expect(const PlayerIdle(), const PlayerIdle());
-      expect(state.toString(), contains('basic-text #1 playing 100 s'));
+    });
+
+    test('active states describe themselves', () {
+      expect(_active().toString(), contains('basic-text #1 playing 100 s'));
     });
   });
 
@@ -239,7 +300,7 @@ void main() {
       );
     });
 
-    test('below five seconds or almost finished shows nothing', () {
+    test('below five seconds shows nothing', () {
       expect(
         TrackProgress.ofResume(
           resume: ResumeAt(point: aPoint(position: 4.seconds)),
@@ -247,6 +308,9 @@ void main() {
         ),
         const NoProgress(),
       );
+    });
+
+    test('almost finished shows nothing', () {
       expect(
         TrackProgress.ofResume(
           resume: ResumeAt(point: aPoint(position: 598.seconds)),
@@ -254,6 +318,9 @@ void main() {
         ),
         const NoProgress(),
       );
+    });
+
+    test('not started shows nothing', () {
       expect(
         TrackProgress.ofResume(
           resume: const NotStarted(),
@@ -263,7 +330,7 @@ void main() {
       );
     });
 
-    test('live progress', () {
+    test('live progress with a length', () {
       expect(
         TrackProgress.live(position: 30.seconds, length: lengthOf(120.seconds)),
         LiveProgress(
@@ -272,6 +339,9 @@ void main() {
           fraction: const KnownFraction(value: 0.25),
         ),
       );
+    });
+
+    test('live progress without a length', () {
       expect(
         TrackProgress.live(position: 30.seconds, length: const UnknownLength()),
         LiveProgress(
@@ -284,36 +354,26 @@ void main() {
   });
 
   group('Book progress', () {
-    final chapters = [
-      lengthOf(400.seconds),
-      lengthOf(400.seconds),
-      lengthOf(500.seconds),
-      lengthOf(500.seconds),
-      lengthOf(600.seconds),
-      lengthOf(600.seconds),
-    ];
-    const total = 3000;
-
     test('saved progress label', () {
       expect(
         BookProgress.of(
-          chapters: chapters,
+          chapters: _chapters(),
           saved: ResumeAt(point: aPoint()),
           listening: const NotListening(),
         ),
         SavedBookProgress(
           chapter: const TrackIndex(4),
           count: const ChapterCount(6),
-          fraction: const KnownFraction(value: 1920 / total),
-          remaining: lengthOf((total - 1920).seconds),
+          fraction: const KnownFraction(value: 1920 / 3000),
+          remaining: lengthOf((3000 - 1920).seconds),
         ),
       );
     });
 
-    test('fresh book has no progress', () {
+    test('a book barely started has no progress', () {
       expect(
         BookProgress.of(
-          chapters: chapters,
+          chapters: _chapters(),
           saved: ResumeAt(
             point: aPoint(trackIndex: const TrackIndex(0), position: 2.seconds),
           ),
@@ -321,9 +381,12 @@ void main() {
         ),
         const NoBookProgress(),
       );
+    });
+
+    test('a book not started has no progress', () {
       expect(
         BookProgress.of(
-          chapters: chapters,
+          chapters: _chapters(),
           saved: const NotStarted(),
           listening: const NotListening(),
         ),
@@ -334,7 +397,7 @@ void main() {
     test('live progress while playing', () {
       expect(
         BookProgress.of(
-          chapters: chapters,
+          chapters: _chapters(),
           saved: const NotStarted(),
           listening: ListeningLive(
             chapter: const TrackIndex(2),
@@ -344,20 +407,23 @@ void main() {
         const LiveBookProgress(
           chapter: TrackIndex(2),
           count: ChapterCount(6),
-          fraction: KnownFraction(value: 800 / total),
+          fraction: KnownFraction(value: 800 / 3000),
         ),
       );
     });
 
-    test('chapters out of range or an empty book show nothing', () {
+    test('a chapter out of range shows nothing', () {
       expect(
         BookProgress.of(
-          chapters: chapters,
+          chapters: _chapters(),
           saved: ResumeAt(point: aPoint(trackIndex: const TrackIndex(6))),
           listening: const NotListening(),
         ),
         const NoBookProgress(),
       );
+    });
+
+    test('an empty book shows nothing', () {
       expect(
         BookProgress.of(
           chapters: const [],
@@ -371,7 +437,7 @@ void main() {
     test('elapsed time is capped at the total', () {
       expect(
         BookProgress.of(
-          chapters: chapters,
+          chapters: _chapters(),
           saved: ResumeAt(
             point: aPoint(
               trackIndex: const TrackIndex(5),
@@ -399,43 +465,89 @@ void main() {
         length: const UnknownLength(),
         updatedAt: Instant(DateTime.utc(2026)),
       );
+
       expect(point.position, 12.seconds);
     });
 
-    test('keys follow the legacy scheme', () {
+    test('book keys follow the legacy scheme', () {
       expect(
         PlaylistKind.book.pointKey(id: const PlaylistId('basic-text')),
         const StorageKey('mediaResume.book.basic-text'),
       );
+    });
+
+    test('speak keys follow the legacy scheme', () {
       expect(
         PlaylistKind.speak.pointKey(id: const PlaylistId('https://x.dk/a.mp3')),
         const StorageKey('mediaResume.speak.https://x.dk/a.mp3'),
       );
+    });
+
+    test('index keys follow the legacy scheme', () {
       expect(
         PlaylistKind.speak.indexKey,
         const StorageKey('mediaResume.index.speak'),
       );
     });
+  });
 
-    test('the index adds, replaces and removes points', () {
-      const id = PlaylistId('how-and-why');
-      final index = ResumeIndex.empty.withPoint(id: id, point: aPoint());
-      expect(index.stateOf(id: id), ResumeAt(point: aPoint()));
-      expect(index.without(id: id).stateOf(id: id), const NotStarted());
-      expect(
-        index
-            .withPoint(
-              id: id,
-              point: aPoint(position: 9.seconds),
-            )
-            .points[id],
-        aPoint(position: 9.seconds),
+  group('the resume index', () {
+    test('adds points', () {
+      final index = _indexWithPoint();
+
+      expect(index.stateOf(id: _howAndWhy), ResumeAt(point: aPoint()));
+    });
+
+    test('removes points', () {
+      final index = _indexWithPoint();
+
+      final removed = index.without(id: _howAndWhy);
+
+      expect(removed.stateOf(id: _howAndWhy), const NotStarted());
+    });
+
+    test('replaces points', () {
+      final index = _indexWithPoint();
+
+      final replaced = index.withPoint(
+        id: _howAndWhy,
+        point: aPoint(position: 9.seconds),
       );
-      expect(index, ResumeIndex.empty.withPoint(id: id, point: aPoint()));
-      expect(
-        index.hashCode,
-        ResumeIndex.empty.withPoint(id: id, point: aPoint()).hashCode,
-      );
+
+      expect(replaced.points[_howAndWhy], aPoint(position: 9.seconds));
+    });
+
+    test('compares by value', () {
+      expect(_indexWithPoint(), _indexWithPoint());
+      expect(_indexWithPoint().hashCode, _indexWithPoint().hashCode);
     });
   });
 }
+
+const PlaylistId _howAndWhy = PlaylistId('how-and-why');
+
+ResumeIndex _indexWithPoint() =>
+    ResumeIndex.empty.withPoint(id: _howAndWhy, point: aPoint());
+
+TrackStart _start({
+  required ResumeState resume,
+  StartRequest request = const ContinueListening(),
+}) => TrackStart.resolve(playlist: aBook(), resume: resume, request: request);
+
+PlayerActive _active({MediaLength length = const UnknownLength()}) =>
+    PlayerActive(
+      playlist: aBook(),
+      trackIndex: const TrackIndex(1),
+      status: ActiveStatus.playing,
+      position: 100.seconds,
+      length: length,
+    );
+
+List<MediaLength> _chapters() => [
+  lengthOf(400.seconds),
+  lengthOf(400.seconds),
+  lengthOf(500.seconds),
+  lengthOf(500.seconds),
+  lengthOf(600.seconds),
+  lengthOf(600.seconds),
+];

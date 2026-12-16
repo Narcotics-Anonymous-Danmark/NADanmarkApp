@@ -99,6 +99,52 @@ constants so builders and mimics also work on a device, and
 `na_testing/test/unit/bmlt_mimics_test.dart` fails when the two drift.
 Regenerate the mirror whenever a fixture changes.
 
+## Test file layout
+
+Every test file reads top-down:
+
+1. `@Tags`, `library;`, imports, then `void main()` straight away; no helpers,
+   constants or harness functions above it.
+2. Inside `main`, `group`s by behaviour (in acceptance tests, by
+   `Requirement:`), each test small: a few lines of setup, the action(s), then
+   the `expect`s, separated by blank lines. A test that checks several
+   behaviours in sequence is split (acceptance scenarios excepted: one test per
+   scenario).
+3. Private enums, consts and extension types the tests need come after `main`.
+4. A private `final class _Fixture` closes the file. It builds the subject and
+   its mimics, registers its own cleanup with `addTearDown`, and exposes
+   intent-revealing actions and reads. It is created with
+   `factory _Fixture({...})` or named factories per scenario, or
+   `static Future<_Fixture> open({required WidgetTester tester, ...})` when
+   creation pumps widgets. Scenario variations are creation parameters or
+   private enums.
+
+Tests are written, not generated: no helper functions that register
+`test`/`group` calls (such as a `valueSemantics(...)` table) and no `for` loops
+that stamp out tests with interpolated names. Each case is an explicit test
+with a literal description; repeated steps go in the `_Fixture`, long values
+in private builders after `main`
+(`packages/core/na_kernel/test/unit/media_semantics_test.dart`).
+
+Collaborator doubles are never private classes in a test file. A mimic is a
+public class in its own file, because it models a concept of the app and is
+reused by several tests: mimics of ports and app concepts live in
+`na_testing` (`packages/core/na_testing/lib/src/<concept>/`, exported from the
+barrel); mimics of one adapter's native or platform interface live in that
+package's `test/support/<name>_mimic.dart`.
+
+Patrol e2e files (`app/integration_test/`) register each scenario once through
+`patrolScenario('readable description', ($) async {...})` from
+`support/patrol_scenario.dart`; the description is an inline string literal and
+the body is never duplicated for the device and the mocked-platform runs.
+
+No `setUp`, `tearDown`, `setUpAll` or `tearDownAll`, except
+`setUpAll(loadNaFonts)` in golden tests. Files of pure value tests with no
+setup have no fixture. Examples:
+`app/test_acceptance/settings/settings_test.dart`,
+`packages/features/feature_meetings/test/widget/meeting_details_test.dart`,
+`packages/adapters/adapter_legacy_store/test/unit/method_channel_legacy_store_test.dart`.
+
 ## Shared setup
 
 `test/support/` in every package holds the shared pieces: `pump_shell.dart`,

@@ -2,7 +2,6 @@
 library;
 
 import 'package:adapter_notifications/adapter_notifications.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:na_kernel/na_kernel.dart';
@@ -10,386 +9,352 @@ import 'package:na_ports/na_ports.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
 
-const NotificationChannelName channel = NotificationChannelName('Cleanday');
-
-enum PlatformAnswer { yes, no, unknown, throws }
-
-enum PluginCall {
-  initialize,
-  areNotificationsEnabled,
-  requestNotificationsPermission,
-  checkPermissions,
-  cancelAll,
-}
-
-enum DarwinPermission { alert, badge, sound }
-
-bool? answerOf(PlatformAnswer answer) => switch (answer) {
-  PlatformAnswer.yes => true,
-  PlatformAnswer.no => false,
-  PlatformAnswer.unknown => null,
-  PlatformAnswer.throws => throw PlatformException(code: 'scripted'),
-};
-
-final class ScheduledCall {
-  const ScheduledCall({
-    required this.id,
-    required this.title,
-    required this.body,
-    required this.at,
-  });
-
-  final NotificationId id;
-  final NotificationTitle title;
-  final NotificationBody body;
-  final tz.TZDateTime at;
-}
-
-final class AndroidPluginMimic extends AndroidFlutterLocalNotificationsPlugin {
-  AndroidPluginMimic({
-    this.enabled = PlatformAnswer.no,
-    this.request = PlatformAnswer.yes,
-    this.scheduling = PlatformAnswer.yes,
-  });
-
-  final PlatformAnswer enabled;
-  final PlatformAnswer request;
-  final PlatformAnswer scheduling;
-  final List<PluginCall> calls = [];
-  final List<ScheduledCall> scheduled = [];
-  final List<AndroidScheduleMode> modes = [];
-  final List<AndroidNotificationDetails?> details = [];
-  final List<AndroidInitializationSettings> initialisedWith = [];
-
-  @override
-  Future<bool> initialize({
-    required AndroidInitializationSettings settings,
-    DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
-    DidReceiveBackgroundNotificationResponseCallback?
-    onDidReceiveBackgroundNotificationResponse,
-  }) async {
-    calls.add(PluginCall.initialize);
-    initialisedWith.add(settings);
-    return true;
-  }
-
-  @override
-  Future<bool?> areNotificationsEnabled() async {
-    calls.add(PluginCall.areNotificationsEnabled);
-    return answerOf(enabled);
-  }
-
-  @override
-  Future<bool?> requestNotificationsPermission() async {
-    calls.add(PluginCall.requestNotificationsPermission);
-    return answerOf(request);
-  }
-
-  @override
-  Future<void> cancelAll() async => calls.add(PluginCall.cancelAll);
-
-  @override
-  Future<void> zonedSchedule({
-    required int id,
-    required tz.TZDateTime scheduledDate,
-    String? title,
-    String? body,
-    String? payload,
-    DateTimeComponents? matchDateTimeComponents,
-    AndroidNotificationDetails? notificationDetails,
-    AndroidScheduleMode scheduleMode = AndroidScheduleMode.exact,
-  }) async {
-    answerOf(scheduling);
-    modes.add(scheduleMode);
-    details.add(notificationDetails);
-    scheduled.add(
-      ScheduledCall(
-        id: NotificationId(id),
-        title: NotificationTitle(title ?? ''),
-        body: NotificationBody(body ?? ''),
-        at: scheduledDate,
-      ),
-    );
-  }
-}
-
-final class IosPluginMimic extends IOSFlutterLocalNotificationsPlugin {
-  IosPluginMimic({
-    this.enabled = PlatformAnswer.no,
-    this.request = PlatformAnswer.yes,
-  });
-
-  final PlatformAnswer enabled;
-  final PlatformAnswer request;
-  final List<PluginCall> calls = [];
-  final List<ScheduledCall> scheduled = [];
-  final List<DarwinInitializationSettings> initialisedWith = [];
-  Set<DarwinPermission> requested = const {};
-
-  @override
-  Future<bool?> initialize({
-    required DarwinInitializationSettings settings,
-    DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
-    DidReceiveBackgroundNotificationResponseCallback?
-    onDidReceiveBackgroundNotificationResponse,
-  }) async {
-    calls.add(PluginCall.initialize);
-    initialisedWith.add(settings);
-    return true;
-  }
-
-  @override
-  Future<NotificationsEnabledOptions?> checkPermissions() async {
-    calls.add(PluginCall.checkPermissions);
-    return switch (answerOf(enabled)) {
-      final bool isEnabled => NotificationsEnabledOptions(
-        isEnabled: isEnabled,
-        isAlertEnabled: isEnabled,
-        isBadgeEnabled: isEnabled,
-        isSoundEnabled: isEnabled,
-        isProvisionalEnabled: false,
-        isCriticalEnabled: false,
-        isProvidesAppNotificationSettingsEnabled: false,
-      ),
-      null => null,
-    };
-  }
-
-  @override
-  Future<bool?> requestPermissions({
-    bool sound = false,
-    bool alert = false,
-    bool badge = false,
-    bool provisional = false,
-    bool critical = false,
-    bool carPlay = false,
-    bool providesAppNotificationSettings = false,
-  }) async {
-    requested = {
-      if (alert) DarwinPermission.alert,
-      if (badge) DarwinPermission.badge,
-      if (sound) DarwinPermission.sound,
-    };
-    return answerOf(request);
-  }
-
-  @override
-  Future<void> cancelAll() async => calls.add(PluginCall.cancelAll);
-
-  @override
-  Future<void> zonedSchedule({
-    required int id,
-    required tz.TZDateTime scheduledDate,
-    String? title,
-    String? body,
-    String? payload,
-    DateTimeComponents? matchDateTimeComponents,
-    DarwinNotificationDetails? notificationDetails,
-  }) async {
-    scheduled.add(
-      ScheduledCall(
-        id: NotificationId(id),
-        title: NotificationTitle(title ?? ''),
-        body: NotificationBody(body ?? ''),
-        at: scheduledDate,
-      ),
-    );
-  }
-}
-
-final class OtherPlatform extends FlutterLocalNotificationsPlatform {}
-
-PlannedNotification planned({required NotificationId id}) =>
-    PlannedNotification(
-      id: id,
-      at: Instant(DateTime.utc(2026, 10, 10, 8)),
-      title: const NotificationTitle('Cleanday - Anna'),
-      body: const NotificationBody('Congratulations on 60 days'),
-    );
+import '../support/android_plugin_mimic.dart';
+import '../support/ios_plugin_mimic.dart';
+import '../support/other_platform_mimic.dart';
+import '../support/plugin_calls.dart';
 
 void main() {
   group('Android', () {
-    test('enabled notifications are granted without asking', () async {
-      final android = AndroidPluginMimic(enabled: PlatformAnswer.yes);
-      final adapter = LocalNotifications(platform: android);
-      expect(await adapter.ensureAccess(), NotificationAccess.granted);
-      expect(android.calls, [
-        PluginCall.initialize,
-        PluginCall.areNotificationsEnabled,
-      ]);
-      expect(
-        android.initialisedWith.single.defaultIcon,
-        LocalNotifications.androidIcon.resource,
-      );
-    });
+    group('access', () {
+      test('enabled notifications are granted without asking', () async {
+        final fixture = _Fixture.android(enabled: PlatformAnswer.yes);
 
-    test('disabled notifications are requested once per run', () async {
-      final android = AndroidPluginMimic(request: PlatformAnswer.no);
-      final adapter = LocalNotifications(platform: android);
-      expect(await adapter.ensureAccess(), NotificationAccess.refused);
-      expect(await adapter.ensureAccess(), NotificationAccess.refused);
-      expect(
-        android.calls.where(
-          (call) => call == PluginCall.requestNotificationsPermission,
-        ),
-        hasLength(1),
-      );
-      expect(
-        android.calls.where((call) => call == PluginCall.initialize),
-        hasLength(1),
-      );
-    });
+        final access = await fixture.ensureAccess();
 
-    test('a granted request is granted', () async {
-      expect(
-        await LocalNotifications(platform: AndroidPluginMimic()).ensureAccess(),
-        NotificationAccess.granted,
-      );
-    });
+        expect(access, NotificationAccess.granted);
+        expect(fixture.platform.calls, [
+          PluginCall.initialize,
+          PluginCall.areNotificationsEnabled,
+        ]);
+      });
 
-    test('an unknown request answer is refused', () async {
-      expect(
-        await LocalNotifications(
-          platform: AndroidPluginMimic(
-            enabled: PlatformAnswer.unknown,
-            request: PlatformAnswer.unknown,
+      test('initialisation uses the Android icon', () async {
+        final fixture = _Fixture.android(enabled: PlatformAnswer.yes);
+
+        await fixture.ensureAccess();
+
+        expect(
+          fixture.platform.initialisedWith.single.defaultIcon,
+          LocalNotifications.androidIcon.resource,
+        );
+      });
+
+      test('disabled notifications are refused when the request is', () async {
+        final fixture = _Fixture.android(request: PlatformAnswer.no);
+
+        final access = await fixture.ensureAccess();
+
+        expect(access, NotificationAccess.refused);
+      });
+
+      test('disabled notifications are requested once per run', () async {
+        final fixture = _Fixture.android(request: PlatformAnswer.no);
+
+        await fixture.ensureAccess();
+        final second = await fixture.ensureAccess();
+
+        expect(second, NotificationAccess.refused);
+        expect(
+          fixture.platform.calls.where(
+            (call) => call == PluginCall.requestNotificationsPermission,
           ),
-        ).ensureAccess(),
-        NotificationAccess.refused,
-      );
-    });
+          hasLength(1),
+        );
+      });
 
-    test('a platform error while asking is refused', () async {
-      expect(
-        await LocalNotifications(
-          platform: AndroidPluginMimic(enabled: PlatformAnswer.throws),
-        ).ensureAccess(),
-        NotificationAccess.refused,
-      );
-    });
+      test('the plugin is initialised once per run', () async {
+        final fixture = _Fixture.android(request: PlatformAnswer.no);
 
-    test('replacing cancels first and schedules the exact instants', () async {
-      final android = AndroidPluginMimic();
-      final outcome = await LocalNotifications(platform: android).replaceAll(
-        channel: channel,
-        notifications: [
-          planned(id: const NotificationId(1)),
-          planned(id: const NotificationId(2)),
-        ],
-      );
-      expect(
-        outcome,
-        const Ok<ScheduledCount, UnavailableFailure>(value: ScheduledCount(2)),
-      );
-      expect(android.calls, [PluginCall.initialize, PluginCall.cancelAll]);
-      final first = android.scheduled.first;
-      expect(first.id, const NotificationId(1));
-      expect(first.title, const NotificationTitle('Cleanday - Anna'));
-      expect(first.body, const NotificationBody('Congratulations on 60 days'));
-      expect(first.at.toUtc(), DateTime.utc(2026, 10, 10, 8));
-      expect(first.at.location, tz.UTC);
-      final details = android.details.first;
-      expect(details?.channelId, LocalNotifications.channelId.value);
-      expect(details?.channelName, channel.text);
-      expect(details?.icon, LocalNotifications.androidIcon.resource);
-      expect(android.modes.toSet(), {
-        AndroidScheduleMode.inexactAllowWhileIdle,
+        await fixture.ensureAccess();
+        await fixture.ensureAccess();
+
+        expect(
+          fixture.platform.calls.where((call) => call == PluginCall.initialize),
+          hasLength(1),
+        );
+      });
+
+      test('a granted request is granted', () async {
+        final fixture = _Fixture.android();
+
+        final access = await fixture.ensureAccess();
+
+        expect(access, NotificationAccess.granted);
+      });
+
+      test('an unknown request answer is refused', () async {
+        final fixture = _Fixture.android(
+          enabled: PlatformAnswer.unknown,
+          request: PlatformAnswer.unknown,
+        );
+
+        final access = await fixture.ensureAccess();
+
+        expect(access, NotificationAccess.refused);
+      });
+
+      test('a platform error while asking is refused', () async {
+        final fixture = _Fixture.android(enabled: PlatformAnswer.throws);
+
+        final access = await fixture.ensureAccess();
+
+        expect(access, NotificationAccess.refused);
       });
     });
 
-    test('an empty plan only cancels', () async {
-      final android = AndroidPluginMimic();
-      expect(
-        await LocalNotifications(
-          platform: android,
-        ).replaceAll(channel: channel, notifications: const []),
-        const Ok<ScheduledCount, UnavailableFailure>(value: ScheduledCount(0)),
-      );
-      expect(android.calls, [PluginCall.initialize, PluginCall.cancelAll]);
-      expect(android.scheduled, isEmpty);
-    });
+    group('replacing', () {
+      test('succeeds with the number of scheduled notifications', () async {
+        final fixture = _Fixture.android();
 
-    test('a platform failure while scheduling is unavailable', () async {
-      expect(
-        await LocalNotifications(
-          platform: AndroidPluginMimic(scheduling: PlatformAnswer.throws),
-        ).replaceAll(
-          channel: channel,
-          notifications: [planned(id: const NotificationId(1))],
-        ),
-        isA<Err<ScheduledCount, UnavailableFailure>>(),
-      );
+        final outcome = await fixture.replaceAll(ids: _twoIds);
+
+        expect(
+          outcome,
+          const Ok<ScheduledCount, UnavailableFailure>(
+            value: ScheduledCount(2),
+          ),
+        );
+      });
+
+      test('cancels everything before scheduling', () async {
+        final fixture = _Fixture.android();
+
+        await fixture.replaceAll(ids: _twoIds);
+
+        expect(fixture.platform.calls, [
+          PluginCall.initialize,
+          PluginCall.cancelAll,
+        ]);
+      });
+
+      test('schedules the exact instants with their texts', () async {
+        final fixture = _Fixture.android();
+
+        await fixture.replaceAll(ids: _twoIds);
+
+        final first = fixture.platform.scheduled.first;
+        expect(first.id, const NotificationId(1));
+        expect(first.title, const NotificationTitle('Cleanday - Anna'));
+        expect(
+          first.body,
+          const NotificationBody('Congratulations on 60 days'),
+        );
+        expect(first.at.toUtc(), DateTime.utc(2026, 10, 10, 8));
+        expect(first.at.location, tz.UTC);
+      });
+
+      test('uses the Cleanday channel and the Android icon', () async {
+        final fixture = _Fixture.android();
+
+        await fixture.replaceAll(ids: _twoIds);
+
+        final details = fixture.platform.details.first;
+        expect(details.channelId, LocalNotifications.channelId.value);
+        expect(details.channelName, _channel.text);
+        expect(details.icon, LocalNotifications.androidIcon.resource);
+      });
+
+      test('schedules inexact while idle', () async {
+        final fixture = _Fixture.android();
+
+        await fixture.replaceAll(ids: _twoIds);
+
+        expect(fixture.platform.modes.toSet(), {
+          AndroidScheduleMode.inexactAllowWhileIdle,
+        });
+      });
+
+      test('an empty plan succeeds with nothing scheduled', () async {
+        final fixture = _Fixture.android();
+
+        final outcome = await fixture.replaceAll(ids: const []);
+
+        expect(
+          outcome,
+          const Ok<ScheduledCount, UnavailableFailure>(
+            value: ScheduledCount(0),
+          ),
+        );
+      });
+
+      test('an empty plan only cancels', () async {
+        final fixture = _Fixture.android();
+
+        await fixture.replaceAll(ids: const []);
+
+        expect(fixture.platform.calls, [
+          PluginCall.initialize,
+          PluginCall.cancelAll,
+        ]);
+        expect(fixture.platform.scheduled, isEmpty);
+      });
+
+      test('a platform failure while scheduling is unavailable', () async {
+        final fixture = _Fixture.android(scheduling: PlatformAnswer.throws);
+
+        final outcome = await fixture.replaceAll(ids: _twoIds);
+
+        expect(outcome, isA<Err<ScheduledCount, UnavailableFailure>>());
+      });
     });
   });
 
   group('iOS', () {
-    test('initialises without prompting', () async {
-      final ios = IosPluginMimic(enabled: PlatformAnswer.yes);
-      expect(
-        await LocalNotifications(platform: ios).ensureAccess(),
-        NotificationAccess.granted,
-      );
-      expect(ios.calls, [PluginCall.initialize, PluginCall.checkPermissions]);
-      final settings = ios.initialisedWith.single;
-      expect(
-        [
-          settings.requestAlertPermission,
-          settings.requestSoundPermission,
-          settings.requestBadgePermission,
-        ],
-        everyElement(isFalse),
-      );
-      expect(ios.requested, isEmpty);
-    });
+    group('access', () {
+      test('already enabled notifications are granted', () async {
+        final fixture = _Fixture.ios(enabled: PlatformAnswer.yes);
 
-    test('asks for alert, badge and sound once', () async {
-      final ios = IosPluginMimic(enabled: PlatformAnswer.unknown);
-      final adapter = LocalNotifications(platform: ios);
-      expect(await adapter.ensureAccess(), NotificationAccess.granted);
-      expect(ios.requested, DarwinPermission.values.toSet());
-    });
+        final access = await fixture.ensureAccess();
 
-    test('a refused prompt is refused and not repeated', () async {
-      final ios = IosPluginMimic(request: PlatformAnswer.no);
-      final adapter = LocalNotifications(platform: ios);
-      expect(await adapter.ensureAccess(), NotificationAccess.refused);
-      expect(await adapter.ensureAccess(), NotificationAccess.refused);
+        expect(access, NotificationAccess.granted);
+      });
+
+      test('initialises without prompting', () async {
+        final fixture = _Fixture.ios(enabled: PlatformAnswer.yes);
+
+        await fixture.ensureAccess();
+
+        expect(fixture.platform.calls, [
+          PluginCall.initialize,
+          PluginCall.checkPermissions,
+        ]);
+        final settings = fixture.platform.initialisedWith.single;
+        expect(
+          [
+            settings.requestAlertPermission,
+            settings.requestSoundPermission,
+            settings.requestBadgePermission,
+          ],
+          everyElement(isFalse),
+        );
+        expect(fixture.platform.requested, isEmpty);
+      });
+
+      test('asks for alert, badge and sound once', () async {
+        final fixture = _Fixture.ios(enabled: PlatformAnswer.unknown);
+
+        final access = await fixture.ensureAccess();
+
+        expect(access, NotificationAccess.granted);
+        expect(fixture.platform.requested, DarwinPermission.values.toSet());
+      });
+
+      test('a refused prompt is refused and not repeated', () async {
+        final fixture = _Fixture.ios(request: PlatformAnswer.no);
+
+        final first = await fixture.ensureAccess();
+        final second = await fixture.ensureAccess();
+
+        expect(first, NotificationAccess.refused);
+        expect(second, NotificationAccess.refused);
+      });
     });
 
     test('schedules with the same instants', () async {
-      final ios = IosPluginMimic();
-      await LocalNotifications(platform: ios).replaceAll(
-        channel: channel,
-        notifications: [planned(id: const NotificationId(3))],
+      final fixture = _Fixture.ios();
+
+      await fixture.replaceAll(ids: const [NotificationId(3)]);
+
+      expect(fixture.platform.calls.last, PluginCall.cancelAll);
+      expect(fixture.platform.scheduled.single.id, const NotificationId(3));
+      expect(
+        fixture.platform.scheduled.single.at.toUtc(),
+        DateTime.utc(2026, 10, 10, 8),
       );
-      expect(ios.calls.last, PluginCall.cancelAll);
-      expect(ios.scheduled.single.id, const NotificationId(3));
-      expect(ios.scheduled.single.at.toUtc(), DateTime.utc(2026, 10, 10, 8));
     });
   });
 
   group('other platforms', () {
-    test('are unsupported and schedule nothing', () async {
-      final adapter = LocalNotifications(platform: OtherPlatform());
-      expect(await adapter.ensureAccess(), NotificationAccess.unsupported);
+    test('are unsupported', () async {
+      final fixture = _Fixture.other();
+
+      final access = await fixture.ensureAccess();
+
+      expect(access, NotificationAccess.unsupported);
+    });
+
+    test('schedule nothing', () async {
+      final fixture = _Fixture.other();
+
+      final outcome = await fixture.replaceAll(
+        ids: const [NotificationId(1)],
+      );
+
       expect(
-        await adapter.replaceAll(
-          channel: channel,
-          notifications: [planned(id: const NotificationId(1))],
-        ),
+        outcome,
         const Ok<ScheduledCount, UnavailableFailure>(value: ScheduledCount(0)),
       );
     });
   });
 
   test('notificationsOverrides binds the port', () {
-    final container = ProviderContainer(
-      overrides: notificationsOverrides(platform: AndroidPluginMimic()),
-    );
-    addTearDown(container.dispose);
+    final fixture = _Fixture.android();
+
+    final container = fixture.overriddenContainer();
+
     expect(
       container.read(notificationsPortProvider),
       isA<LocalNotifications>(),
     );
   });
 }
+
+const _channel = NotificationChannelName('Cleanday');
+
+const _twoIds = [NotificationId(1), NotificationId(2)];
+
+final class _Fixture<P extends FlutterLocalNotificationsPlatform> {
+  _Fixture._({required this.platform})
+    : adapter = LocalNotifications(platform: platform);
+
+  static _Fixture<AndroidPluginMimic> android({
+    PlatformAnswer enabled = PlatformAnswer.no,
+    PlatformAnswer request = PlatformAnswer.yes,
+    PlatformAnswer scheduling = PlatformAnswer.yes,
+  }) => _Fixture._(
+    platform: AndroidPluginMimic(
+      enabled: enabled,
+      request: request,
+      scheduling: scheduling,
+    ),
+  );
+
+  static _Fixture<IosPluginMimic> ios({
+    PlatformAnswer enabled = PlatformAnswer.no,
+    PlatformAnswer request = PlatformAnswer.yes,
+  }) => _Fixture._(
+    platform: IosPluginMimic(enabled: enabled, request: request),
+  );
+
+  static _Fixture<OtherPlatformMimic> other() =>
+      _Fixture._(platform: OtherPlatformMimic());
+
+  final P platform;
+  final LocalNotifications adapter;
+
+  Future<NotificationAccess> ensureAccess() => adapter.ensureAccess();
+
+  Future<Outcome<ScheduledCount, UnavailableFailure>> replaceAll({
+    required List<NotificationId> ids,
+  }) => adapter.replaceAll(
+    channel: _channel,
+    notifications: [for (final id in ids) _planned(id: id)],
+  );
+
+  ProviderContainer overriddenContainer() {
+    final container = ProviderContainer(
+      overrides: notificationsOverrides(platform: platform),
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+}
+
+PlannedNotification _planned({required NotificationId id}) =>
+    PlannedNotification(
+      id: id,
+      at: Instant(DateTime.utc(2026, 10, 10, 8)),
+      title: const NotificationTitle('Cleanday - Anna'),
+      body: const NotificationBody('Congratulations on 60 days'),
+    );

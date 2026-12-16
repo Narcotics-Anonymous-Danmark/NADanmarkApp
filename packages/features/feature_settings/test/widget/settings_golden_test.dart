@@ -9,7 +9,20 @@ import 'package:na_testing/na_testing.dart';
 void main() {
   setUpAll(loadNaFonts);
 
-  testWidgets('the settings page', (tester) async {
+  group('golden', () {
+    testWidgets('the settings page', (tester) async {
+      await _Fixture.open(tester: tester);
+
+      await expectGolden(finder: goldenTarget, name: 'settings_page');
+      await expectAccessible(tester);
+    });
+  });
+}
+
+final class _Fixture {
+  const _Fixture._();
+
+  static Future<_Fixture> open({required WidgetTester tester}) async {
     final harness = TestContainer.build();
     addTearDown(harness.dispose);
     await harness.read(settingsControllerProvider.notifier).load();
@@ -20,7 +33,6 @@ void main() {
         child: const SizedBox(height: 420, child: SettingsBody()),
       ),
     );
-    await expectGolden(finder: goldenTarget, name: 'settings_page');
-    await expectAccessible(tester);
-  });
+    return const _Fixture._();
+  }
 }

@@ -11,51 +11,60 @@ import 'package:na_ports/na_ports.dart';
 import 'package:na_testing/na_testing.dart';
 import 'package:na_testing/src/generated/recorded_bmlt.dart';
 
-const denmark = 'https://denmark.example/json/';
-const allMeetings =
-    '$denmark?switcher=GetSearchResults&sort_keys=weekday_tinyint,start_time';
-const municipalityQuery =
-    '$denmark?switcher=GetSearchResults'
-    '&data_field_key=location_municipality';
-
-Object? fixture({required String name}) => jsonDecode(
-  File(
-    '${RepoAssetBundle.locate().repoRoot.path}'
-    '/packages/core/na_testing/fixtures/wire/bmlt/$name',
-  ).readAsStringSync(),
-);
-
-Dio dioFor({required BmltServerMimic mimic}) =>
-    Dio()..httpClientAdapter = mimic;
-
 void main() {
   group('Recorded BMLT fixtures', () {
-    test('the generated mirror matches the recorded JSON files', () {
-      expect(recordedDenmarkMeetings, fixture(name: 'denmark_meetings.json'));
-      final municipalities = switch (fixture(
-        name: 'denmark_municipalities.json',
-      )) {
-        final List<Object?> rows => rows.map(
-          (row) => switch (row) {
-            {'location_municipality': final String name} => name,
-            Object() || null => fail('not a municipality row: $row'),
-          },
-        ),
-        final Object? other => fail('not a list: $other'),
-      };
-      expect(recordedDenmarkMunicipalities, municipalities);
-      expect(recordedFormatsDa, fixture(name: 'formats_da.json'));
-      expect(recordedFormatsEn, fixture(name: 'formats_en.json'));
+    test('the generated meetings mirror the recorded JSON', () {
+      final fixture = _Fixture();
+
+      final recorded = fixture.recorded(
+        file: const _WireFile('denmark_meetings.json'),
+      );
+
+      expect(recordedDenmarkMeetings, recorded);
+    });
+
+    test('the generated municipalities mirror the recorded JSON', () {
+      final fixture = _Fixture();
+
+      final names = fixture.recordedMunicipalityNames();
+
+      expect(recordedDenmarkMunicipalities, names);
+    });
+
+    test('the generated Danish formats mirror the recorded JSON', () {
+      final fixture = _Fixture();
+
+      final recorded = fixture.recorded(
+        file: const _WireFile('formats_da.json'),
+      );
+
+      expect(recordedFormatsDa, recorded);
+    });
+
+    test('the generated English formats mirror the recorded JSON', () {
+      final fixture = _Fixture();
+
+      final recorded = fixture.recorded(
+        file: const _WireFile('formats_en.json'),
+      );
+
+      expect(recordedFormatsEn, recorded);
     });
   });
 
-  group('Builders', () {
-    test('aMeeting decodes the recorded row through the boundary reader', () {
+  group('aMeeting', () {
+    test('decodes the recorded row through the boundary reader', () {
       final meeting = aMeeting();
+
       expect(meeting.id, const MeetingId(115));
       expect(meeting.weekday, Weekday.sunday);
       expect(meeting.municipality.toString(), 'Varde');
       expect(meeting.formatCodes.keys, hasLength(6));
+    });
+
+    test('decodes the location lines and the comment', () {
+      final meeting = aMeeting();
+
       expect(meeting.locationLines.map((line) => line.text), [
         'Frivillighuset',
         'Storegade 25B',
@@ -77,6 +86,7 @@ void main() {
         phoneMeeting: '+45 1',
         busLines: 'Bus Lines#@-@#5C',
       );
+
       expect(meeting.id, const MeetingId(7));
       expect(meeting.weekday, Weekday.friday);
       expect(
@@ -90,14 +100,22 @@ void main() {
     test('a malformed builder row fails loudly', () {
       expect(() => aMeeting(startTime: 'x'), throwsArgumentError);
     });
+  });
 
-    test('format builders decode through the codec', () {
+  group('format builders', () {
+    test('a format row decodes through the codec', () {
       expect(aMeetingFormatRow().key, const FormatKey('ÅM'));
       expect(
         aMeetingFormatRow(language: 'en').language,
         FormatLanguageCode.english,
       );
+    });
+
+    test('all recorded format rows decode', () {
       expect(recordedFormatRows(), hasLength(54));
+    });
+
+    test('the DTO builders carry their values', () {
       expect(aBmltFormatDto(id: 1).id, '1');
       expect(aBmltMunicipalityDto().toJson(), {
         'location_municipality': 'Varde',
@@ -105,40 +123,76 @@ void main() {
     });
   });
 
-  group('BmltServerMimic', () {
-    test('serves the recorded rows per query and records every URI', () async {
-      final mimic = BmltServerMimic();
-      final dio = dioFor(mimic: mimic);
-      final meetings = await dio.get<String>(allMeetings);
-      final municipalities = await dio.get<String>(municipalityQuery);
-      final danish = await dio.get<String>(
-        '$denmark?switcher=GetFormats&lang_enum=da',
-      );
-      final english = await dio.get<String>(
-        '$denmark?switcher=GetFormats&lang_enum=en',
-      );
-      expect(jsonDecode(meetings.data ?? ''), hasLength(3));
-      expect(jsonDecode(municipalities.data ?? ''), hasLength(168));
-      expect(jsonDecode(danish.data ?? ''), hasLength(29));
-      expect(jsonDecode(english.data ?? ''), hasLength(25));
-      expect(mimic.requests, hasLength(4));
+  group('BmltServerMimic recorded rows', () {
+    test('serves the recorded meetings', () async {
+      final fixture = _Fixture();
+
+      final rows = await fixture.rowCountAt(query: _allMeetings);
+
+      expect(rows, const RowCount(3));
+    });
+
+    test('serves the recorded municipalities', () async {
+      final fixture = _Fixture();
+
+      final rows = await fixture.rowCountAt(query: _municipalities);
+
+      expect(rows, const RowCount(168));
+    });
+
+    test('serves the recorded Danish formats', () async {
+      final fixture = _Fixture();
+
+      final rows = await fixture.rowCountAt(query: _danishFormats);
+
+      expect(rows, const RowCount(29));
+    });
+
+    test('serves the recorded English formats', () async {
+      final fixture = _Fixture();
+
+      final rows = await fixture.rowCountAt(query: _englishFormats);
+
+      expect(rows, const RowCount(25));
+    });
+
+    test('records every URI', () async {
+      final fixture = _Fixture();
+
+      await fixture.get(query: _allMeetings);
+      await fixture.get(query: _municipalities);
+      await fixture.get(query: _danishFormats);
+      await fixture.get(query: _englishFormats);
+
+      expect(fixture.server.requests, hasLength(4));
       expect(
-        mimic
+        fixture.server
             .requestsTo(endpoint: BmltEndpoint.formatsEnglish)
             .single
             .toString(),
-        '$denmark?switcher=GetFormats&lang_enum=en',
+        _englishFormats.value,
       );
     });
+  });
 
-    test('answers {} for no results and 404 for an unknown query', () async {
-      final mimic = BmltServerMimic()
-        ..serve(endpoint: BmltEndpoint.meetings, reply: const BmltNoResults());
-      final dio = dioFor(mimic: mimic);
-      final empty = await dio.get<String>('$denmark?switcher=GetSearchResults');
+  group('BmltServerMimic replies', () {
+    test('answers {} for no results', () async {
+      final fixture = _Fixture(
+        serving: const {BmltEndpoint.meetings: BmltNoResults()},
+      );
+
+      final empty = await fixture.get(query: _anySearch);
+
       expect(empty.data, '{}');
+    });
+
+    test('answers 404 for an unknown query', () async {
+      final fixture = _Fixture();
+
+      final response = fixture.get(query: _serviceBodies);
+
       await expectLater(
-        dio.get<String>('$denmark?switcher=GetServiceBodies'),
+        response,
         throwsA(
           isA<DioException>().having(
             (e) => e.response?.statusCode,
@@ -149,119 +203,257 @@ void main() {
       );
     });
 
-    test(
-      'fails as a server error, as unreachable or with a malformed body',
-      () async {
-        final mimic = BmltServerMimic()
-          ..serve(
-            endpoint: BmltEndpoint.meetings,
-            reply: const BmltServerError(statusCode: 503),
-          )
-          ..serve(
-            endpoint: BmltEndpoint.municipalities,
-            reply: const BmltUnreachable(),
-          )
-          ..serve(
-            endpoint: BmltEndpoint.formatsDanish,
-            reply: const BmltMalformed(),
-          );
-        final dio = dioFor(mimic: mimic);
-        await expectLater(
-          dio.get<String>('$denmark?switcher=GetSearchResults'),
-          throwsA(
-            isA<DioException>().having(
-              (e) => e.type,
-              'type',
-              DioExceptionType.badResponse,
-            ),
-          ),
-        );
-        await expectLater(
-          dio.get<String>(municipalityQuery),
-          throwsA(
-            isA<DioException>().having(
-              (e) => e.type,
-              'type',
-              DioExceptionType.connectionError,
-            ),
-          ),
-        );
-        final malformed = await dio.get<String>(
-          '$denmark?switcher=GetFormats&lang_enum=da',
-        );
-        expect(malformed.data, '<html>');
-      },
-    );
+    test('fails as a server error', () async {
+      final fixture = _Fixture(
+        serving: const {
+          BmltEndpoint.meetings: BmltServerError(statusCode: 503),
+        },
+      );
 
+      final response = fixture.get(query: _anySearch);
+
+      await expectLater(
+        response,
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.badResponse,
+          ),
+        ),
+      );
+    });
+
+    test('fails as unreachable', () async {
+      final fixture = _Fixture(
+        serving: const {BmltEndpoint.municipalities: BmltUnreachable()},
+      );
+
+      final response = fixture.get(query: _municipalities);
+
+      await expectLater(
+        response,
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.connectionError,
+          ),
+        ),
+      );
+    });
+
+    test('answers with a malformed body', () async {
+      final fixture = _Fixture(
+        serving: const {BmltEndpoint.formatsDanish: BmltMalformed()},
+      );
+
+      final malformed = await fixture.get(query: _danishFormats);
+
+      expect(malformed.data, '<html>');
+    });
+  });
+
+  group('BmltServerMimic holding', () {
     test('a held endpoint answers only after release', () async {
-      final mimic = BmltServerMimic();
-      final held = mimic.hold(endpoint: BmltEndpoint.meetings);
+      final fixture = _Fixture();
+      final held = fixture.server.hold(endpoint: BmltEndpoint.meetings);
       var answered = 0;
-      final pending = dioFor(mimic: mimic)
-          .get<String>('$denmark?switcher=GetSearchResults')
+      final pending = fixture
+          .get(query: _anySearch)
           .then((response) => answered += 1);
+
       await Future<void>.delayed(Duration.zero);
-      expect(answered, 0);
+      final before = answered;
       held.release();
       await pending;
+
+      expect(before, 0);
       expect(answered, 1);
     });
   });
 
-  group('Port mimics', () {
-    test(
-      'the search mimic serves recorded data, counts calls and can hold',
-      () async {
-        final mimic = MeetingSearchMimic.recorded();
-        expect(
-          (await mimic.denmarkMeetings() as Ok<List<Meeting>, Failure>).value,
-          hasLength(3),
-        );
-        expect(
-          (await mimic.denmarkMunicipalities()
-                  as Ok<List<MunicipalityName>, Failure>)
-              .value,
-          hasLength(168),
-        );
-        final gate = mimic.holdMeetings();
-        var done = 0;
-        final pending = mimic.denmarkMeetings().then((_) => done += 1);
-        await Future<void>.delayed(Duration.zero);
-        expect(done, 0);
-        gate.open();
-        await pending;
-        expect(mimic.meetingCalls, 2);
-        expect(mimic.municipalityCalls, 1);
-        final municipalityGate = mimic.holdMunicipalities();
-        final held = mimic.denmarkMunicipalities();
-        municipalityGate.open();
-        await held;
-      },
-    );
+  group('MeetingSearchMimic', () {
+    test('serves the recorded meetings', () async {
+      final fixture = _Fixture();
 
-    test('the formats mimic serves the recorded rows and can hold', () async {
-      final mimic = MeetingFormatsMimic.recorded();
-      final gate = mimic.hold();
-      final pending = mimic.formatRows();
+      final meetings = await fixture.search.denmarkMeetings();
+
+      expect(
+        (meetings as Ok<List<Meeting>, Failure>).value,
+        hasLength(3),
+      );
+    });
+
+    test('serves the recorded municipalities', () async {
+      final fixture = _Fixture();
+
+      final municipalities = await fixture.search.denmarkMunicipalities();
+
+      expect(
+        (municipalities as Ok<List<MunicipalityName>, Failure>).value,
+        hasLength(168),
+      );
+    });
+
+    test('counts calls', () async {
+      final fixture = _Fixture();
+
+      await fixture.search.denmarkMeetings();
+      await fixture.search.denmarkMeetings();
+      await fixture.search.denmarkMunicipalities();
+
+      expect(fixture.search.meetingCalls, 2);
+      expect(fixture.search.municipalityCalls, 1);
+    });
+
+    test('a held meetings search waits for the gate', () async {
+      final fixture = _Fixture();
+      final gate = fixture.search.holdMeetings();
+      var done = 0;
+      final pending = fixture.search.denmarkMeetings().then(
+        (outcome) => done += 1,
+      );
+
+      await Future<void>.delayed(Duration.zero);
+      final before = done;
       gate.open();
+      await pending;
+
+      expect(before, 0);
+      expect(done, 1);
+    });
+
+    test('a held municipality search answers once opened', () async {
+      final fixture = _Fixture();
+      final gate = fixture.search.holdMunicipalities();
+      final held = fixture.search.denmarkMunicipalities();
+
+      gate.open();
+
+      await expectLater(held, completes);
+    });
+  });
+
+  group('MeetingFormatsMimic', () {
+    test('serves the recorded rows once the hold opens', () async {
+      final fixture = _Fixture();
+      final gate = fixture.formats.hold();
+      final pending = fixture.formats.formatRows();
+
+      gate.open();
+
       expect(
         (await pending as Ok<List<FormatRow>, Failure>).value,
         hasLength(54),
       );
-      expect(mimic.calls, 1);
+      expect(fixture.formats.calls, 1);
+    });
+  });
+
+  group('TestContainer', () {
+    test('binds the search mimic', () {
+      final fixture = _Fixture();
+
+      expect(
+        fixture.harness.read(meetingSearchPortProvider),
+        same(fixture.harness.meetingSearch),
+      );
     });
 
-    test('the test container binds both port mimics', () async {
-      final harness = TestContainer.build();
-      addTearDown(harness.dispose);
+    test('binds the formats mimic', () {
+      final fixture = _Fixture();
+
       expect(
-        harness.read(meetingSearchPortProvider),
-        same(harness.meetingSearch),
-      );
-      expect(
-        harness.read(meetingFormatsPortProvider),
-        same(harness.meetingFormats),
+        fixture.harness.read(meetingFormatsPortProvider),
+        same(fixture.harness.meetingFormats),
       );
     });
   });
+}
+
+extension type const _Query(String value) {}
+
+extension type const _WireFile(String name) {}
+
+const _Query _allMeetings = _Query(
+  'https://denmark.example/json/?switcher=GetSearchResults'
+  '&sort_keys=weekday_tinyint,start_time',
+);
+
+const _Query _municipalities = _Query(
+  'https://denmark.example/json/?switcher=GetSearchResults'
+  '&data_field_key=location_municipality',
+);
+
+const _Query _danishFormats = _Query(
+  'https://denmark.example/json/?switcher=GetFormats&lang_enum=da',
+);
+
+const _Query _englishFormats = _Query(
+  'https://denmark.example/json/?switcher=GetFormats&lang_enum=en',
+);
+
+const _Query _anySearch = _Query(
+  'https://denmark.example/json/?switcher=GetSearchResults',
+);
+
+const _Query _serviceBodies = _Query(
+  'https://denmark.example/json/?switcher=GetServiceBodies',
+);
+
+final class _Fixture {
+  factory _Fixture({Map<BmltEndpoint, BmltReply> serving = const {}}) {
+    final server = BmltServerMimic();
+    serving.forEach(
+      (endpoint, reply) => server.serve(endpoint: endpoint, reply: reply),
+    );
+    final harness = TestContainer.build();
+    addTearDown(harness.dispose);
+    return _Fixture._(
+      server: server,
+      dio: Dio()..httpClientAdapter = server,
+      harness: harness,
+    );
+  }
+
+  _Fixture._({
+    required this.server,
+    required Dio dio,
+    required this.harness,
+  }) : _dio = dio;
+
+  final BmltServerMimic server;
+  final Dio _dio;
+  final TestContainer harness;
+  final MeetingSearchMimic search = MeetingSearchMimic.recorded();
+  final MeetingFormatsMimic formats = MeetingFormatsMimic.recorded();
+
+  Future<Response<String>> get({required _Query query}) =>
+      _dio.get<String>(query.value);
+
+  Future<RowCount> rowCountAt({required _Query query}) async =>
+      switch (jsonDecode((await get(query: query)).data ?? '')) {
+        final List<Object?> rows => RowCount(rows.length),
+        final Object? other => fail('not a list: $other'),
+      };
+
+  List<Object?> recorded({required _WireFile file}) =>
+      switch (jsonDecode(_read(file: file))) {
+        final List<Object?> rows => rows,
+        final Object? other => fail('not a list: $other'),
+      };
+
+  Iterable<String> recordedMunicipalityNames() =>
+      recorded(file: const _WireFile('denmark_municipalities.json')).map(
+        (row) => switch (row) {
+          {'location_municipality': final String name} => name,
+          Object() || null => fail('not a municipality row: $row'),
+        },
+      );
+
+  String _read({required _WireFile file}) => File(
+    '${RepoAssetBundle.locate().repoRoot.path}'
+    '/packages/core/na_testing/fixtures/wire/bmlt/${file.name}',
+  ).readAsStringSync();
 }

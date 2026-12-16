@@ -3,110 +3,202 @@ library;
 
 import 'package:na_cli/src/check/layer_rules.dart';
 import 'package:na_cli/src/check/package_manifest.dart';
+import 'package:na_cli/src/workspace/workspace_member.dart';
 import 'package:test/test.dart';
 
 import '../support/builders.dart';
 
 void main() {
-  PackageManifest manifest({
-    required final String name,
-    final List<String> deps = const [],
-    final List<String> devDeps = const [],
-    final String resolution = 'workspace',
-    final LockFilePresence lock = LockFilePresence.absent,
-  }) =>
-      (PackageManifest.parse(
-                pubspecText: aPubspec(
-                  name: name,
-                  dependencies: deps,
-                  devDependencies: devDeps,
-                  resolution: resolution,
-                ),
-                lockFile: lock,
-              )
-              as PackageManifestParsed)
-          .manifest;
+  group('a compliant workspace', () {
+    test('has no violations', () {
+      final fixture = _Fixture.workspace(
+        members: const {
+          PackageName('na_kernel'): [
+            PackageName('meta'),
+            PackageName('collection'),
+            PackageName('unorm_dart'),
+          ],
+          PackageName('na_ports'): [
+            PackageName('na_kernel'),
+            PackageName('flutter_riverpod'),
+          ],
+          PackageName('na_design'): [
+            PackageName('flutter'),
+            PackageName('na_kernel'),
+            PackageName('flutter_svg'),
+            PackageName('path_parsing'),
+          ],
+          PackageName('na_l10n'): [
+            PackageName('flutter'),
+            PackageName('flutter_localizations'),
+            PackageName('intl'),
+          ],
+          PackageName('na_testing'): [
+            PackageName('na_kernel'),
+            PackageName('flutter_test'),
+            PackageName('test'),
+          ],
+          PackageName('feature_meetings'): [
+            PackageName('na_kernel'),
+            PackageName('na_ports'),
+            PackageName('go_router'),
+          ],
+          PackageName('feature_home'): [
+            PackageName('feature_meetings'),
+            PackageName('feature_media_player'),
+          ],
+          PackageName('adapter_bmlt'): [
+            PackageName('na_kernel'),
+            PackageName('na_ports'),
+            PackageName('http'),
+          ],
+          PackageName('na_app'): [
+            PackageName('feature_meetings'),
+            PackageName('adapter_bmlt'),
+          ],
+        },
+      );
 
-  List<String> reasons(final PackageManifest m) => const LayerRules()
-      .violations(manifests: [m])
-      .map((final v) => v.reason)
-      .toList();
-
-  test('a compliant workspace has no violations', () {
-    final manifests = [
-      manifest(name: 'na_kernel', deps: ['meta', 'collection', 'unorm_dart']),
-      manifest(name: 'na_ports', deps: ['na_kernel', 'flutter_riverpod']),
-      manifest(
-        name: 'na_design',
-        deps: ['flutter', 'na_kernel', 'flutter_svg', 'path_parsing'],
-      ),
-      manifest(
-        name: 'na_l10n',
-        deps: ['flutter', 'flutter_localizations', 'intl'],
-      ),
-      manifest(name: 'na_testing', deps: ['na_kernel', 'flutter_test', 'test']),
-      manifest(
-        name: 'feature_meetings',
-        deps: ['na_kernel', 'na_ports', 'go_router'],
-      ),
-      manifest(
-        name: 'feature_home',
-        deps: ['feature_meetings', 'feature_media_player'],
-      ),
-      manifest(name: 'adapter_bmlt', deps: ['na_kernel', 'na_ports', 'http']),
-      manifest(name: 'na_app', deps: ['feature_meetings', 'adapter_bmlt']),
-    ];
-    expect(const LayerRules().violations(manifests: manifests), isEmpty);
+      expect(fixture.reasons, isEmpty);
+    });
   });
 
-  test('kernel may only use sdk-level packages', () {
-    expect(reasons(manifest(name: 'na_kernel', deps: ['http'])), [
-      'may not depend on http',
-    ]);
+  group('layer dependencies', () {
+    test('kernel may only use sdk-level packages', () {
+      final fixture = _Fixture.member(
+        name: const PackageName('na_kernel'),
+        dependencies: const [PackageName('http')],
+      );
+
+      expect(fixture.reasons, ['may not depend on http']);
+    });
+
+    test('features never depend on adapters or unrelated features', () {
+      final fixture = _Fixture.member(
+        name: const PackageName('feature_x'),
+        dependencies: const [
+          PackageName('adapter_bmlt'),
+          PackageName('feature_y'),
+        ],
+      );
+
+      expect(fixture.reasons, [
+        'may not depend on adapter_bmlt',
+        'may not depend on feature_y',
+      ]);
+    });
+
+    test('adapters never depend on features, design or other adapters', () {
+      final fixture = _Fixture.member(
+        name: const PackageName('adapter_a'),
+        dependencies: const [
+          PackageName('feature_x'),
+          PackageName('na_design'),
+          PackageName('adapter_b'),
+        ],
+      );
+
+      expect(fixture.reasons, hasLength(3));
+    });
+
+    test('testing never depends on adapters or features', () {
+      final fixture = _Fixture.member(
+        name: const PackageName('na_testing'),
+        dependencies: const [PackageName('adapter_a')],
+      );
+
+      expect(fixture.reasons, hasLength(1));
+    });
+
+    test('nobody depends on na_app, even in dev dependencies', () {
+      final fixture = _Fixture.member(
+        name: const PackageName('na_lints'),
+        devDependencies: const [PackageName('na_app')],
+      );
+
+      expect(fixture.reasons, ['depends on na_app']);
+    });
   });
 
-  test('features never depend on adapters or unrelated features', () {
-    expect(
-      reasons(manifest(name: 'feature_x', deps: ['adapter_bmlt', 'feature_y'])),
-      ['may not depend on adapter_bmlt', 'may not depend on feature_y'],
+  group('workspace membership', () {
+    test('members need workspace resolution and no own lock file', () {
+      final fixture = _Fixture.member(
+        name: const PackageName('na_lints'),
+        resolution: _Resolution.missing,
+        lockFile: LockFilePresence.present,
+      );
+
+      expect(fixture.reasons, [
+        'lacks "resolution: workspace"',
+        'has its own pubspec.lock',
+      ]);
+    });
+  });
+}
+
+enum _Resolution { workspace, missing }
+
+final class _Fixture {
+  factory _Fixture.workspace({
+    required Map<PackageName, List<PackageName>> members,
+  }) => _Fixture._(
+    manifests: [
+      for (final MapEntry(key: name, value: dependencies) in members.entries)
+        _manifest(name: name, dependencies: dependencies),
+    ],
+  );
+
+  factory _Fixture.member({
+    required PackageName name,
+    List<PackageName> dependencies = const [],
+    List<PackageName> devDependencies = const [],
+    _Resolution resolution = _Resolution.workspace,
+    LockFilePresence lockFile = LockFilePresence.absent,
+  }) => _Fixture._(
+    manifests: [
+      _manifest(
+        name: name,
+        dependencies: dependencies,
+        devDependencies: devDependencies,
+        resolution: resolution,
+        lockFile: lockFile,
+      ),
+    ],
+  );
+
+  const _Fixture._({required List<PackageManifest> manifests})
+    : _manifests = manifests;
+
+  final List<PackageManifest> _manifests;
+
+  Iterable<String> get reasons => const LayerRules()
+      .violations(manifests: _manifests)
+      .map((final violation) => violation.reason);
+
+  static PackageManifest _manifest({
+    required PackageName name,
+    required List<PackageName> dependencies,
+    List<PackageName> devDependencies = const [],
+    _Resolution resolution = _Resolution.workspace,
+    LockFilePresence lockFile = LockFilePresence.absent,
+  }) {
+    final parse = PackageManifest.parse(
+      pubspecText: aPubspec(
+        name: name.value,
+        dependencies: [for (final package in dependencies) package.value],
+        devDependencies: [
+          for (final package in devDependencies) package.value,
+        ],
+        resolution: switch (resolution) {
+          _Resolution.workspace => 'workspace',
+          _Resolution.missing => '',
+        },
+      ),
+      lockFile: lockFile,
     );
-  });
-
-  test('adapters never depend on features, design or other adapters', () {
-    expect(
-      reasons(
-        manifest(
-          name: 'adapter_a',
-          deps: ['feature_x', 'na_design', 'adapter_b'],
-        ),
-      ),
-      hasLength(3),
-    );
-  });
-
-  test('testing never depends on adapters or features', () {
-    expect(
-      reasons(manifest(name: 'na_testing', deps: ['adapter_a'])),
-      hasLength(1),
-    );
-  });
-
-  test('nobody depends on na_app, even in dev dependencies', () {
-    expect(reasons(manifest(name: 'na_lints', devDeps: ['na_app'])), [
-      'depends on na_app',
-    ]);
-  });
-
-  test('members need workspace resolution and no own lock file', () {
-    expect(
-      reasons(
-        manifest(
-          name: 'na_lints',
-          resolution: '',
-          lock: LockFilePresence.present,
-        ),
-      ),
-      ['lacks "resolution: workspace"', 'has its own pubspec.lock'],
-    );
-  });
+    return switch (parse) {
+      PackageManifestParsed(:final manifest) => manifest,
+      PackageManifestRejected(:final reason) => throw StateError(reason),
+    };
+  }
 }

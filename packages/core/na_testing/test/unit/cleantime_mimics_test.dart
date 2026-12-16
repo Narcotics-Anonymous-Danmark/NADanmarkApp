@@ -6,113 +6,137 @@ import 'package:na_kernel/na_kernel.dart';
 import 'package:na_testing/na_testing.dart';
 import 'package:test/test.dart';
 
-const NotificationChannelName channel = NotificationChannelName('Cleanday');
-
-PlannedNotification aPlannedNotification() => PlannedNotification(
-  id: const NotificationId(1),
-  at: anInstant(),
-  title: const NotificationTitle('Cleanday - Anna'),
-  body: const NotificationBody('Congratulations on 90 days'),
-);
-
-NotificationsMimic mimicWith({
-  NotificationPermission permission = NotificationPermission.undetermined,
-  NotificationPrompt prompt = NotificationPrompt.grant,
-  ScheduleBehaviour behaviour = ScheduleBehaviour.accept,
-}) => NotificationsMimic(
-  permission: permission,
-  prompt: prompt,
-  behaviour: behaviour,
-);
-
 void main() {
-  group('NotificationsMimic', () {
-    test('an undetermined permission prompts once and remembers', () async {
-      final mimic = mimicWith();
-      expect(await mimic.ensureAccess(), NotificationAccess.granted);
-      expect(await mimic.ensureAccess(), NotificationAccess.granted);
-      expect(mimic.promptCalls, const CallCount(1));
+  group('NotificationsMimic access', () {
+    test('an undetermined permission is granted on prompt', () async {
+      final fixture = _Fixture();
+
+      final access = await fixture.mimic.ensureAccess();
+
+      expect(access, NotificationAccess.granted);
+    });
+
+    test('an answered prompt is remembered', () async {
+      final fixture = _Fixture();
+
+      await fixture.mimic.ensureAccess();
+      final again = await fixture.mimic.ensureAccess();
+
+      expect(again, NotificationAccess.granted);
+      expect(fixture.mimic.promptCalls, const CallCount(1));
     });
 
     test('a refused prompt stays refused', () async {
-      final mimic = mimicWith(prompt: NotificationPrompt.refuse);
-      expect(await mimic.ensureAccess(), NotificationAccess.refused);
-      expect(mimic.permission, NotificationPermission.refused);
+      final fixture = _Fixture(prompt: NotificationPrompt.refuse);
+
+      final access = await fixture.mimic.ensureAccess();
+
+      expect(access, NotificationAccess.refused);
+      expect(fixture.mimic.permission, NotificationPermission.refused);
     });
 
-    test('settled permissions answer without prompting', () async {
-      expect(
-        await mimicWith(
-          permission: NotificationPermission.granted,
-        ).ensureAccess(),
-        NotificationAccess.granted,
+    test('a granted permission answers without prompting', () async {
+      final fixture = _Fixture(permission: NotificationPermission.granted);
+
+      final access = await fixture.mimic.ensureAccess();
+
+      expect(access, NotificationAccess.granted);
+    });
+
+    test('a refused permission answers without prompting', () async {
+      final fixture = _Fixture(permission: NotificationPermission.refused);
+
+      final access = await fixture.mimic.ensureAccess();
+
+      expect(access, NotificationAccess.refused);
+    });
+
+    test('an unsupported permission answers without prompting', () async {
+      final fixture = _Fixture(
+        permission: NotificationPermission.unsupported,
       );
-      expect(
-        await mimicWith(
-          permission: NotificationPermission.refused,
-        ).ensureAccess(),
-        NotificationAccess.refused,
-      );
-      expect(
-        await mimicWith(
-          permission: NotificationPermission.unsupported,
-        ).ensureAccess(),
-        NotificationAccess.unsupported,
-      );
+
+      final access = await fixture.mimic.ensureAccess();
+
+      expect(access, NotificationAccess.unsupported);
     });
 
     test('an ignored prompt never answers', () async {
-      final mimic = mimicWith(prompt: NotificationPrompt.ignore);
-      final answer = mimic.ensureAccess().then((access) => access);
+      final fixture = _Fixture(prompt: NotificationPrompt.ignore);
+
+      final answer = fixture.mimic.ensureAccess().then((access) => access);
       await Future<void>.delayed(Duration.zero);
-      expect(mimic.promptCalls, const CallCount(1));
+
+      expect(fixture.mimic.promptCalls, const CallCount(1));
       expect(answer, isA<Future<NotificationAccess>>());
     });
+  });
 
-    test('replacing keeps only the latest plan', () async {
-      final mimic = mimicWith();
-      await mimic.replaceAll(
-        channel: channel,
-        notifications: [aPlannedNotification()],
-      );
-      final outcome = await mimic.replaceAll(
-        channel: channel,
-        notifications: const [],
-      );
+  group('NotificationsMimic scheduling', () {
+    test('replacing reports the scheduled count', () async {
+      final fixture = _Fixture();
+      await fixture.replaceAll(notifications: [_aPlannedNotification()]);
+
+      final outcome = await fixture.replaceAll(notifications: const []);
+
       expect(
         outcome,
         const Ok<ScheduledCount, UnavailableFailure>(value: ScheduledCount(0)),
       );
-      expect(mimic.scheduled, isEmpty);
-      expect(mimic.replaceCalls, const CallCount(2));
-      expect(mimic.channels, [channel, channel]);
+    });
+
+    test('replacing keeps only the latest plan', () async {
+      final fixture = _Fixture();
+
+      await fixture.replaceAll(notifications: [_aPlannedNotification()]);
+      await fixture.replaceAll(notifications: const []);
+
+      expect(fixture.mimic.scheduled, isEmpty);
+    });
+
+    test('records every replace and its channel', () async {
+      final fixture = _Fixture();
+
+      await fixture.replaceAll(notifications: [_aPlannedNotification()]);
+      await fixture.replaceAll(notifications: const []);
+
+      expect(fixture.mimic.replaceCalls, const CallCount(2));
+      expect(fixture.mimic.channels, [_channel, _channel]);
     });
 
     test('a scripted failure schedules nothing', () async {
-      final mimic = mimicWith(behaviour: ScheduleBehaviour.fail);
-      expect(
-        await mimic.replaceAll(
-          channel: channel,
-          notifications: [aPlannedNotification()],
-        ),
-        isA<Err<ScheduledCount, UnavailableFailure>>(),
+      final fixture = _Fixture(behaviour: ScheduleBehaviour.fail);
+
+      final outcome = await fixture.replaceAll(
+        notifications: [_aPlannedNotification()],
       );
-      expect(mimic.scheduled, isEmpty);
+
+      expect(outcome, isA<Err<ScheduledCount, UnavailableFailure>>());
+      expect(fixture.mimic.scheduled, isEmpty);
     });
 
-    test('the test container binds the mimic', () async {
+    test('the test container binds the mimic', () {
       final harness = TestContainer.build();
       addTearDown(harness.dispose);
+
       expect(
         harness.notifications.permission,
         NotificationPermission.undetermined,
       );
     });
+  });
 
-    test('planned notifications compare by value', () {
-      expect(aPlannedNotification(), aPlannedNotification());
-      expect(aPlannedNotification().hashCode, aPlannedNotification().hashCode);
-      expect(aPlannedNotification().toString(), contains('90 days'));
+  group('PlannedNotification', () {
+    test('compares by value', () {
+      expect(_aPlannedNotification(), _aPlannedNotification());
+      expect(
+        _aPlannedNotification().hashCode,
+        _aPlannedNotification().hashCode,
+      );
+    });
+
+    test('prints its body', () {
+      expect(_aPlannedNotification().toString(), contains('90 days'));
     });
   });
 
@@ -125,21 +149,51 @@ void main() {
         ],
         active: const ProfileIndex(1),
       );
-      expect(
-        const CleantimeProfilesCodec().decodeProfiles(
-          text: stored[SettingKeys.cleantimeProfiles.name] ?? '',
-        ),
-        isA<Ok<List<CleantimeProfile>, DecodeFailure>>(),
+
+      final decoded = const CleantimeProfilesCodec().decodeProfiles(
+        text: stored[SettingKeys.cleantimeProfiles.name] ?? '',
       );
+
+      expect(decoded, isA<Ok<List<CleantimeProfile>, DecodeFailure>>());
       expect(stored[SettingKeys.activeCleantimeProfile.name], '1');
     });
 
-    test('defaults hold one profile', () {
+    test('default profiles hold one profile', () {
       expect(aCleantimeProfiles().entries, [aCleantimeProfile()]);
+    });
+
+    test('a default legacy dump holds one profile', () {
       expect(
         aLegacyCleantimeDump().cleanDateProfiles,
         [aLegacyCleanDateProfile()],
       );
     });
   });
+}
+
+const NotificationChannelName _channel = NotificationChannelName('Cleanday');
+
+PlannedNotification _aPlannedNotification() => PlannedNotification(
+  id: const NotificationId(1),
+  at: anInstant(),
+  title: const NotificationTitle('Cleanday - Anna'),
+  body: const NotificationBody('Congratulations on 90 days'),
+);
+
+final class _Fixture {
+  _Fixture({
+    NotificationPermission permission = NotificationPermission.undetermined,
+    NotificationPrompt prompt = NotificationPrompt.grant,
+    ScheduleBehaviour behaviour = ScheduleBehaviour.accept,
+  }) : mimic = NotificationsMimic(
+         permission: permission,
+         prompt: prompt,
+         behaviour: behaviour,
+       );
+
+  final NotificationsMimic mimic;
+
+  Future<Outcome<ScheduledCount, UnavailableFailure>> replaceAll({
+    required List<PlannedNotification> notifications,
+  }) => mimic.replaceAll(channel: _channel, notifications: notifications);
 }

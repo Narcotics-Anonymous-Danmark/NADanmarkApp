@@ -5,133 +5,26 @@ import 'dart:async';
 
 import 'package:adapter_google_cast/adapter_google_cast.dart';
 import 'package:adapter_google_cast/src/generated/google_cast_api.g.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:na_kernel/na_kernel.dart';
 import 'package:na_ports/na_ports.dart';
 
-enum NativeAnswer { succeed, fail }
-
-final class NativeGoogleCast extends GoogleCastHostApi {
-  NativeGoogleCast({
-    required this.session,
-    required this.answer,
-    required this.receiverAt,
-  });
-
-  SessionStateMessage session;
-  NativeAnswer answer;
-  double? receiverAt;
-  final List<String> calls = [];
-  final List<LoadRequestMessage> loads = [];
-  final List<double> seeks = [];
-
-  void _record(String call) {
-    calls.add(call);
-    switch (answer) {
-      case NativeAnswer.fail:
-        throw PlatformException(code: 'session', message: 'No session');
-      case NativeAnswer.succeed:
-        return;
-    }
-  }
-
-  @override
-  Future<SessionStateMessage> start() async {
-    _record('start');
-    return session;
-  }
-
-  @override
-  Future<void> choose() async => _record('choose');
-
-  @override
-  Future<void> load(LoadRequestMessage request) async {
-    loads.add(request);
-    _record('load');
-  }
-
-  @override
-  Future<void> play() async => _record('play');
-
-  @override
-  Future<void> pause() async => _record('pause');
-
-  @override
-  Future<void> seek(double seconds) async {
-    seeks.add(seconds);
-    _record('seek');
-  }
-
-  @override
-  Future<double?> position() async {
-    _record('position');
-    return receiverAt;
-  }
-}
-
-SessionStateMessage aSession({
-  bool available = true,
-  bool connected = false,
-  bool connecting = false,
-  String? deviceName,
-}) => SessionStateMessage(
-  available: available,
-  connected: connected,
-  connecting: connecting,
-  deviceName: deviceName,
-);
-
-MediaStatusMessage aStatus({
-  ReceiverPlayerStateMessage playerState = ReceiverPlayerStateMessage.playing,
-  ReceiverIdleReasonMessage idleReason = ReceiverIdleReasonMessage.none,
-  double positionSeconds = 0,
-  double durationSeconds = 0,
-}) => MediaStatusMessage(
-  playerState: playerState,
-  idleReason: idleReason,
-  positionSeconds: positionSeconds,
-  durationSeconds: durationSeconds,
-);
-
-({
-  PigeonGoogleCast port,
-  NativeGoogleCast native,
-  StreamController<GoogleCastEventMessage> events,
-})
-rig({NativeAnswer answer = NativeAnswer.succeed}) {
-  final native = NativeGoogleCast(
-    session: aSession(),
-    answer: answer,
-    receiverAt: 12.5,
-  );
-  final events = StreamController<GoogleCastEventMessage>.broadcast();
-  addTearDown(events.close);
-  return (
-    port: PigeonGoogleCast(host: native, events: events.stream),
-    native: native,
-    events: events,
-  );
-}
-
-final GoogleCastMedia media = GoogleCastMedia(
-  url: AudioUrl(Uri.parse('https://audio.test/chapter-1.mp3')),
-  contentType: GoogleCastContentType.mpeg,
-  title: const TrackTitle('Chapter 1'),
-  album: const PlaylistTitle('Basis Tekst'),
-  length: const KnownLength(duration: Duration(seconds: 490)),
-  position: const Duration(milliseconds: 300500),
-);
+import '../support/google_cast_host_api_mimic.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   group('sessions', () {
     test('start maps the native answer', () async {
-      final setup = rig();
-      setup.native.session = aSession(connected: true, deviceName: 'Stue');
+      final fixture = _Fixture(
+        session: const CastSessionScript(
+          connected: CastFlag.on,
+          deviceName: Named(name: CastDeviceNameText('Stue')),
+        ),
+      );
+
+      final session = await fixture.port.start();
+
       expect(
-        await setup.port.start(),
+        session,
         const GoogleCastConnected(
           receiver: NamedReceiver(name: GoogleCastDeviceName('Stue')),
         ),
@@ -139,50 +32,37 @@ void main() {
     });
 
     test('a failing start means no receivers', () async {
-      final setup = rig(answer: NativeAnswer.fail);
-      expect(await setup.port.start(), const GoogleCastNoReceivers());
+      final fixture = _Fixture(answer: NativeCastAnswer.fail);
+
+      final session = await fixture.port.start();
+
+      expect(session, const GoogleCastNoReceivers());
     });
 
-    test('the session mapping', () {
-      expect(
-        PigeonGoogleCast.sessionOf(
-          message: aSession(connected: true, deviceName: '  '),
+    test('session events go to the session stream', () async {
+      final fixture = _Fixture();
+
+      final sessions = await fixture.sessionsAfter(
+        event: SessionChangedMessage(
+          session: const CastSessionScript(connecting: CastFlag.on).message,
         ),
-        const GoogleCastConnected(receiver: UnnamedReceiver()),
       );
-      expect(
-        PigeonGoogleCast.sessionOf(message: aSession(connected: true)),
-        const GoogleCastConnected(receiver: UnnamedReceiver()),
-      );
-      expect(
-        PigeonGoogleCast.sessionOf(message: aSession(connecting: true)),
-        const GoogleCastConnecting(),
-      );
-      expect(
-        PigeonGoogleCast.sessionOf(message: aSession()),
-        const GoogleCastReceiversFound(),
-      );
-      expect(
-        PigeonGoogleCast.sessionOf(message: aSession(available: false)),
-        const GoogleCastNoReceivers(),
-      );
+
+      expect(sessions, [const GoogleCastConnecting()]);
     });
 
-    test('session and status events go to their own streams', () async {
-      final setup = rig();
-      final sessions = <GoogleCastSession>[];
-      final statuses = <ReceiverStatus>[];
-      setup.port.sessions.listen(sessions.add);
-      setup.port.statuses.listen(statuses.add);
-      setup.events
-        ..add(SessionChangedMessage(session: aSession(connecting: true)))
-        ..add(
-          MediaStatusChangedMessage(
-            status: aStatus(positionSeconds: 75.4, durationSeconds: 490),
+    test('status events go to the status stream', () async {
+      final fixture = _Fixture();
+
+      final statuses = await fixture.statusesAfter(
+        event: MediaStatusChangedMessage(
+          status: _aStatus(
+            position: const CastSeconds(75.4),
+            duration: const CastSeconds(490),
           ),
-        );
-      await pumpEventQueue();
-      expect(sessions, [const GoogleCastConnecting()]);
+        ),
+      );
+
       expect(statuses, [
         const ReceiverStatus(
           phase: ReceiverPhase.playing,
@@ -190,6 +70,54 @@ void main() {
           length: KnownLength(duration: Duration(seconds: 490)),
         ),
       ]);
+    });
+  });
+
+  group('session mapping', () {
+    test('a blank device name is an unnamed receiver', () {
+      expect(
+        PigeonGoogleCast.sessionOf(
+          message: const CastSessionScript(
+            connected: CastFlag.on,
+            deviceName: Named(name: CastDeviceNameText('  ')),
+          ).message,
+        ),
+        const GoogleCastConnected(receiver: UnnamedReceiver()),
+      );
+    });
+
+    test('no device name is an unnamed receiver', () {
+      expect(
+        PigeonGoogleCast.sessionOf(
+          message: const CastSessionScript(connected: CastFlag.on).message,
+        ),
+        const GoogleCastConnected(receiver: UnnamedReceiver()),
+      );
+    });
+
+    test('connecting', () {
+      expect(
+        PigeonGoogleCast.sessionOf(
+          message: const CastSessionScript(connecting: CastFlag.on).message,
+        ),
+        const GoogleCastConnecting(),
+      );
+    });
+
+    test('available receivers are found', () {
+      expect(
+        PigeonGoogleCast.sessionOf(message: const CastSessionScript().message),
+        const GoogleCastReceiversFound(),
+      );
+    });
+
+    test('nothing available means no receivers', () {
+      expect(
+        PigeonGoogleCast.sessionOf(
+          message: const CastSessionScript(available: CastFlag.off).message,
+        ),
+        const GoogleCastNoReceivers(),
+      );
     });
   });
 
@@ -202,15 +130,18 @@ void main() {
         ReceiverIdleReasonMessage.error: ReceiverPhase.failed,
         ReceiverIdleReasonMessage.none: ReceiverPhase.idle,
       };
-      for (final entry in phases.entries) {
-        expect(
+
+      final mapped = phases.map(
+        (reason, phase) => MapEntry(
+          reason,
           PigeonGoogleCast.phaseOf(
             playerState: ReceiverPlayerStateMessage.idle,
-            idleReason: entry.key,
+            idleReason: reason,
           ),
-          entry.value,
-        );
-      }
+        ),
+      );
+
+      expect(mapped, phases);
     });
 
     test('other player states', () {
@@ -221,20 +152,23 @@ void main() {
         ReceiverPlayerStateMessage.paused: ReceiverPhase.paused,
         ReceiverPlayerStateMessage.unknown: ReceiverPhase.unknown,
       };
-      for (final entry in phases.entries) {
-        expect(
+
+      final mapped = phases.map(
+        (state, phase) => MapEntry(
+          state,
           PigeonGoogleCast.phaseOf(
-            playerState: entry.key,
+            playerState: state,
             idleReason: ReceiverIdleReasonMessage.none,
           ),
-          entry.value,
-        );
-      }
+        ),
+      );
+
+      expect(mapped, phases);
     });
 
     test('no duration is an unknown length', () {
       expect(
-        PigeonGoogleCast.statusOf(message: aStatus()),
+        PigeonGoogleCast.statusOf(message: _aStatus()),
         const ReceiverStatus(
           phase: ReceiverPhase.playing,
           position: Duration.zero,
@@ -244,11 +178,21 @@ void main() {
     });
   });
 
-  group('media calls', () {
+  group('loading media', () {
+    test('a successful load is loaded', () async {
+      final fixture = _Fixture();
+
+      final loaded = await fixture.port.load(media: _media);
+
+      expect(loaded, const GoogleCastLoaded());
+    });
+
     test('load sends the legacy fields', () async {
-      final setup = rig();
-      expect(await setup.port.load(media: media), const GoogleCastLoaded());
-      final sent = setup.native.loads.single;
+      final fixture = _Fixture();
+
+      await fixture.port.load(media: _media);
+
+      final sent = fixture.sentLoad;
       expect(sent.url, 'https://audio.test/chapter-1.mp3');
       expect(sent.contentType, 'audio/mpeg');
       expect(sent.title, 'Chapter 1');
@@ -259,56 +203,200 @@ void main() {
     });
 
     test('a failed load carries the native message', () async {
-      final setup = rig(answer: NativeAnswer.fail);
+      final fixture = _Fixture(answer: NativeCastAnswer.fail);
+
+      final loaded = await fixture.port.load(media: _media);
+
       expect(
-        await setup.port.load(media: media),
+        loaded,
         const GoogleCastLoadFailed(
           detail: GoogleCastFailureDetail('session: No session'),
         ),
       );
     });
+  });
 
+  group('media calls', () {
     test('play, pause, seek and choose reach the native side', () async {
-      final setup = rig();
-      await setup.port.play();
-      await setup.port.pause();
-      await setup.port.seek(position: const Duration(milliseconds: 1500));
-      await setup.port.choose();
-      expect(setup.native.calls, ['play', 'pause', 'seek', 'choose']);
-      expect(setup.native.seeks, [1.5]);
+      final fixture = _Fixture();
+
+      await fixture.playPauseSeekAndChoose(
+        seekTo: const Duration(milliseconds: 1500),
+      );
+
+      expect(fixture.calls, ['play', 'pause', 'seek', 'choose']);
+    });
+
+    test('seeks are sent in seconds', () async {
+      final fixture = _Fixture();
+
+      await fixture.port.seek(position: const Duration(milliseconds: 1500));
+
+      expect(fixture.seeks, [1.5]);
     });
 
     test('native failures of media calls are swallowed', () async {
-      final setup = rig(answer: NativeAnswer.fail);
-      await setup.port.play();
-      await setup.port.pause();
-      await setup.port.seek(position: Duration.zero);
-      await setup.port.choose();
-      expect(setup.native.calls, hasLength(4));
-    });
+      final fixture = _Fixture(answer: NativeCastAnswer.fail);
 
-    test('position', () async {
-      final setup = rig();
-      expect(
-        await setup.port.position(),
-        const ReceiverAt(position: Duration(milliseconds: 12500)),
-      );
-      setup.native.receiverAt = null;
-      expect(await setup.port.position(), const ReceiverPositionUnknown());
-      setup.native.answer = NativeAnswer.fail;
-      expect(await setup.port.position(), const ReceiverPositionUnknown());
+      await fixture.playPauseSeekAndChoose(seekTo: Duration.zero);
+
+      expect(fixture.calls, hasLength(4));
     });
   });
 
-  test('without the plugin nothing throws', () async {
-    final port = PigeonGoogleCast(
+  group('position', () {
+    test('the receiver position', () async {
+      final fixture = _Fixture();
+
+      final position = await fixture.port.position();
+
+      expect(
+        position,
+        const ReceiverAt(position: Duration(milliseconds: 12500)),
+      );
+    });
+
+    test('no native position is unknown', () async {
+      final fixture = _Fixture(receiverAt: const NoPosition());
+
+      final position = await fixture.port.position();
+
+      expect(position, const ReceiverPositionUnknown());
+    });
+
+    test('a failing native position is unknown', () async {
+      final fixture = _Fixture(answer: NativeCastAnswer.fail);
+
+      final position = await fixture.port.position();
+
+      expect(position, const ReceiverPositionUnknown());
+    });
+  });
+
+  group('without the plugin', () {
+    test('start means no receivers', () async {
+      final port = _Fixture.withoutPlugin();
+
+      expect(await port.start(), const GoogleCastNoReceivers());
+    });
+
+    test('load fails', () async {
+      final port = _Fixture.withoutPlugin();
+
+      expect(await port.load(media: _media), isA<GoogleCastLoadFailed>());
+    });
+
+    test('the position is unknown', () async {
+      final port = _Fixture.withoutPlugin();
+
+      expect(await port.position(), const ReceiverPositionUnknown());
+    });
+
+    test('play does not throw', () async {
+      final port = _Fixture.withoutPlugin();
+
+      await expectLater(port.play(), completes);
+    });
+  });
+
+  group('googleCastOverrides', () {
+    test('binds the port', () {
+      expect(googleCastOverrides(), hasLength(1));
+    });
+  });
+}
+
+final GoogleCastMedia _media = GoogleCastMedia(
+  url: AudioUrl(Uri.parse('https://audio.test/chapter-1.mp3')),
+  contentType: GoogleCastContentType.mpeg,
+  title: const TrackTitle('Chapter 1'),
+  album: const PlaylistTitle('Basis Tekst'),
+  length: const KnownLength(duration: Duration(seconds: 490)),
+  position: const Duration(milliseconds: 300500),
+);
+
+MediaStatusMessage _aStatus({
+  CastSeconds position = const CastSeconds(0),
+  CastSeconds duration = const CastSeconds(0),
+}) => MediaStatusMessage(
+  playerState: ReceiverPlayerStateMessage.playing,
+  idleReason: ReceiverIdleReasonMessage.none,
+  positionSeconds: position.value,
+  durationSeconds: duration.value,
+);
+
+final class _Fixture {
+  factory _Fixture({
+    CastSessionScript session = const CastSessionScript(),
+    NativeCastAnswer answer = NativeCastAnswer.succeed,
+    ReceiverPositionScript receiverAt = const AtSeconds(
+      seconds: CastSeconds(12.5),
+    ),
+  }) {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final native = GoogleCastHostApiMimic(
+      session: session.message,
+      answer: answer,
+      receiverAt: receiverAt,
+    );
+    final events = StreamController<GoogleCastEventMessage>.broadcast();
+    addTearDown(events.close);
+    return _Fixture._(
+      port: PigeonGoogleCast(host: native, events: events.stream),
+      native: native,
+      events: events,
+    );
+  }
+
+  const _Fixture._({
+    required this.port,
+    required GoogleCastHostApiMimic native,
+    required StreamController<GoogleCastEventMessage> events,
+  }) : _native = native,
+       _events = events;
+
+  static PigeonGoogleCast withoutPlugin() {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    return PigeonGoogleCast(
       host: GoogleCastHostApi(),
       events: const Stream.empty(),
     );
-    expect(await port.start(), const GoogleCastNoReceivers());
-    expect(await port.load(media: media), isA<GoogleCastLoadFailed>());
-    expect(await port.position(), const ReceiverPositionUnknown());
+  }
+
+  final PigeonGoogleCast port;
+  final GoogleCastHostApiMimic _native;
+  final StreamController<GoogleCastEventMessage> _events;
+
+  List<String> get calls => _native.calls;
+
+  List<double> get seeks => _native.seeks;
+
+  LoadRequestMessage get sentLoad => _native.loads.single;
+
+  Future<List<GoogleCastSession>> sessionsAfter({
+    required GoogleCastEventMessage event,
+  }) async {
+    final sessions = <GoogleCastSession>[];
+    port.sessions.listen(sessions.add);
+    _events.add(event);
+    await pumpEventQueue();
+    return sessions;
+  }
+
+  Future<List<ReceiverStatus>> statusesAfter({
+    required GoogleCastEventMessage event,
+  }) async {
+    final statuses = <ReceiverStatus>[];
+    port.statuses.listen(statuses.add);
+    _events.add(event);
+    await pumpEventQueue();
+    return statuses;
+  }
+
+  Future<void> playPauseSeekAndChoose({required Duration seekTo}) async {
     await port.play();
-    expect(googleCastOverrides(), hasLength(1));
-  });
+    await port.pause();
+    await port.seek(position: seekTo);
+    await port.choose();
+  }
 }

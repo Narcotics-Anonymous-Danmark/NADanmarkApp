@@ -259,9 +259,25 @@ kept in parity by `./bin/na check arb`. Code and specs use English strings.
 **Pure unit tests.** Only the subject under test is real; every collaborator is a
 mimic or fake from `na_testing`.
 
-**Builders, not fixtures.** `aMeeting(...)`, `aBmltMeetingJson(...)`: named,
+**Builders for data.** `aMeeting(...)`, `aBmltMeetingJson(...)`: named,
 optional parameters with realistic defaults; a test states only what matters.
-Shared setup lives in `test/support/`, never repeated across tests.
+Setup shared across files lives in `test/support/`, never repeated.
+
+**A private `_Fixture` per test file.** `main` comes right after the imports;
+tests are grouped and small (setup, action, expectations). The file's scenario
+setup, actions and reads live in a `final class _Fixture` at the end of the
+file, which registers its own `addTearDown`; no `setUp`/`tearDown`. See
+`docs/TESTING.md`.
+
+```dart
+testWidgets('Sunday first is persisted', (tester) async {
+  final fixture = await _Fixture.open(tester: tester);
+
+  await fixture.choose(row: _Row.firstDay, option: const NaLabel('Søndag'));
+
+  expect(fixture.stored['firstday'], 'su');
+});
+```
 
 **Mimics over mocks at the wire.** Adapters are tested against `BmltServerMimic`,
 `WordPressMimic`, `KeyValueStoreMimic` and friends, which speak the real wire
